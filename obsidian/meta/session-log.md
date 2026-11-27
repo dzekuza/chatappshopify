@@ -19,7 +19,21 @@ Entry format:
 - **Next:** the first thing to do next session
 ```
 
+## 2026-11-27 — Batched per-turn DB reads to fix slow "suggest a product" replies
+
+- **Changed:** `app/routes/apps.chat-widget.chat.tsx` and `app/routes/app.chat-widget.preview.tsx` —
+  the 6 shop-scoped reads (`knowledgeEntry`, `storeAudit`, `catalogProduct`, `catalogSync`,
+  `storePage`, `catalogEntry`) were 2 sequential `await`s + a `Promise.all` of 4, which under
+  `DATABASE_URL`'s `connection_limit=1` (db.server.ts, intentional) is 6 full serial Supabase round
+  trips before Gemini is even called. Replaced with one `prisma.$transaction([...])` in both routes.
+- **Status:** typecheck clean. Uncommitted, not pushed, not verified against a live deploy (no way
+  to measure real Supabase latency locally). Left the `searchProducts` Admin GraphQL query's
+  `first: 25` cost (triggered when a shop has knowledge-collection scoping, as ohubo does) alone as
+  a secondary suspect — narrowing it previously caused a known regression, see code comments.
+- **Next:** commit, push, have ohubo re-test the Buyer's Guide recommendation turn for latency.
+
 ## 2026-11-27 — Storefront-origin product links (ohubo "Help me choose" navigation)
+
 - **Changed:** `extensions/ai-chat-widget/assets/ai-chat-widget.js` — new `toStorefrontUrl()` /
   `isSameShopHost()`; used by `navigateToProduct`, `renderProductCards` and `appendSafeLink`.
 - **Status:** typecheck + lint pass; helper unit-checked in Node against ohubo, myshopify, foreign and
@@ -28,6 +42,7 @@ Entry format:
   on ohubo.com lands on `https://ohubo.com/products/<handle>`.
 
 ## 2026-11-03 — "Take over" button for the admin conversation page
+
 - **Changed:** ohubo asked for a button to take over a conversation
   outright. New `intent === "takeOver"` action branch in
   app.activity.$conversationId.tsx calling the existing
@@ -41,6 +56,7 @@ Entry format:
 - **Next:** Commit, push, have ohubo re-test the full flow.
 
 ## 2026-11-03 — Widget sentinel leak fix + in-thread "team member joined" notice
+
 - **Changed:** Third round of live ohubo feedback. (1) A screenshot showed
   `<!--AICW_HANDOFF-->` left as raw visible text in a chat bubble. Fetched
   the live ai-chat-widget.js from ohubo.com and diffed it byte-for-byte
@@ -61,10 +77,11 @@ Entry format:
 - **Next:** Commit, push, have ohubo do one full end-to-end re-test.
 
 ## 2026-11-03 — `<s-scroll-box>` replaced entirely with plain CSS overflow divs
+
 - **Changed:** User sent a second live screenshot: after the table→list fix
   below, the reply composer in app.activity.$conversationId.tsx was now
   visually overlapping message bubbles. Root cause: `<s-scroll-box
-  maxBlockSize="...">` itself — not just `<s-table>` inside it — doesn't
+maxBlockSize="...">` itself — not just `<s-table>` inside it — doesn't
   actually clip/scroll its content in this app; its children paint past its
   assigned height instead, so the `<Form>` sibling right after it in the DOM
   started overlapping. Ran the `polaris-ui-expert` skill per the user's
@@ -84,6 +101,7 @@ Entry format:
   the same underlying Activity layout bug.
 
 ## 2026-11-03 — Activity conversation list didn't actually scroll (table → plain list)
+
 - **Changed:** User sent a live screenshot showing the left Activity
   conversation list overflowing the whole admin page instead of scrolling
   inside its `<s-scroll-box maxBlockSize="640px">`. Root cause (confirmed
@@ -99,6 +117,7 @@ Entry format:
 - **Next:** Commit and push together with the holding-reply fix below.
 
 ## 2026-11-03 — Real client QA on handoff flow + AI holding-reply fix
+
 - **Changed:** ohubo (real merchant) reported 5 issues after testing the
   handoff flow by hand (translated from Lithuanian): AI doesn't go quiet
   after a human replies; AI should give a short notice instead of fully
@@ -107,7 +126,7 @@ Entry format:
   Telegram/Activity need a paid plan. Investigated with a direct read-only
   query against the live production DB for their actual test conversation
   (`28529b47-...`) plus `gh run list` deploy timestamps — their test window
-  (17:19–17:22 UTC) was *before* that day's AI-pause deploy finished
+  (17:19–17:22 UTC) was _before_ that day's AI-pause deploy finished
   (17:25), so items 1 and (partly) 3 were already fixed, just not live yet
   at test time. Confirmed via grep that Telegram/Activity have zero plan
   gating (item 5: works fully on Free). Confirmed via grep that there's no
@@ -123,6 +142,7 @@ Entry format:
 - **Next:** Commit, push, have ohubo re-test everything fresh.
 
 ## 2026-11-03 — Storefront widget shows live human-handoff status
+
 - **Changed:** `requestHumanHandoff` (apps.chat-widget.chat.tsx) now sets a
   `handoffRequested` flag, which `textStreamWithProductCardsAndNavigation`
   (product-card-stream.server.ts) turns into a new flag-only
@@ -143,6 +163,7 @@ Entry format:
 - **Next:** Commit and push.
 
 ## 2026-11-03 — Activity rebuilt as a two-column inbox page
+
 - **Changed:** Reworked the admin Activity section from separate list/detail
   pages into one two-column page. `app.activity.tsx` is now a layout route
   (left: conversation list in a `<s-scroll-box>` + `<s-table>`; right:
@@ -154,12 +175,13 @@ Entry format:
   child route's own 5s poll since the parent's poll already revalidates the
   whole tree once both panels share a page.
 - **Status:** `npx react-router routes` confirms the nesting; `npm run
-  typecheck`/`lint`/`build` all clean; a background Polaris-prop review of
+typecheck`/`lint`/`build` all clean; a background Polaris-prop review of
   all three files found no issues. Not committed, not pushed — no DB changes
   needed for this one.
 - **Next:** Commit and push.
 
 ## 2026-11-03 — Admin live-polling + AI pauses when a human agent takes over
+
 - **Changed:** Admin Activity pages (`app.activity.tsx`,
   `app.activity_.$conversationId.tsx`) didn't revalidate after first load —
   added a 5s `useRevalidator` poll to both. Added `Conversation.aiPaused`
@@ -179,6 +201,7 @@ Entry format:
   Shopify admin + a live Telegram-linked shop to see the full handoff path).
 
 ## 2026-11-03 — Committed, deployed prod scope config, and fixed a second security review round
+
 - **Changed:** Committed and pushed the chat-sync feature + ADR-0003 fix (`a828464`). A background
   review of that push flagged two more issues before production: `app/klaviyo.server.ts` switched from
   a `GET /api/profiles/?filter=equals(email,…)` pre-check + `POST /api/profile-import/` to a direct
@@ -198,6 +221,7 @@ Entry format:
   prod). The rate-limiting gap ADR-0004 flagged is unresolved — see [[status]]'s blockers.
 
 ## 2026-11-03 — Fixed unauthenticated-overwrite bug in the chat-sync feature below
+
 - **Changed:** `app/shopify-customer-sync.server.ts` (deleted `updateCustomer`; a matched email now
   returns/skips instead of updating) and `app/klaviyo.server.ts` (added `profileExistsByEmail` lookup;
   `/api/profile-import/` is now only called when it returns false). Both syncs are create-only now.
@@ -211,6 +235,7 @@ Entry format:
   shape.
 
 ## 2026-11-03 — Chat-start sync to Shopify customers + Klaviyo
+
 - **Changed:** new `app/shopify-customer-sync.server.ts` (find-by-email then
   customerUpdate/customerCreate, tag `"AI Chat Widget"`) and `app/klaviyo.server.ts`
   (`POST /api/profile-import/`), both wired into `app/routes/apps.chat-widget.chat.tsx`'s

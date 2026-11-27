@@ -164,7 +164,9 @@ function isAllowedAttachmentUrl(url: string) {
   }
   return (
     parsed.protocol === "https:" &&
-    ALLOWED_ATTACHMENT_HOSTS.has(parsed.hostname.toLowerCase().replace(/\.$/, ""))
+    ALLOWED_ATTACHMENT_HOSTS.has(
+      parsed.hostname.toLowerCase().replace(/\.$/, ""),
+    )
   );
 }
 
@@ -200,7 +202,9 @@ function collectionIdFilter(knowledgeCollections: unknown) {
     ? (knowledgeCollections as KnowledgeCollection[])
     : [];
   const ids = collections
-    .map((c) => String(c?.id ?? "").replace(/^gid:\/\/shopify\/Collection\//, ""))
+    .map((c) =>
+      String(c?.id ?? "").replace(/^gid:\/\/shopify\/Collection\//, ""),
+    )
     .filter(Boolean);
   if (ids.length === 0) return "";
   return `(${ids.map((id) => `collection_id:${id}`).join(" OR ")})`;
@@ -220,7 +224,10 @@ function collectionIdFilter(knowledgeCollections: unknown) {
 // group alone, both match. See collectionGidSet + the searchProducts tool
 // below for how that combination is actually handled (fetch by keyword,
 // filter to the allowed collections in code).
-function buildProductQuery(keywords: string | undefined, collectionFilter: string) {
+function buildProductQuery(
+  keywords: string | undefined,
+  collectionFilter: string,
+) {
   return [keywords?.trim(), collectionFilter].filter(Boolean).join(" AND ");
 }
 
@@ -297,7 +304,6 @@ function workflowQuestionResponseText(question: WorkflowQuestion) {
   return `${question.text}\n\n<!--AICW_WORKFLOW_OPTIONS:${JSON.stringify(question.options)}-->`;
 }
 
-
 function knowledgeBasePrompt(entries: KnowledgeEntryRow[]) {
   const freeform = entries.filter((e) => e.type !== "product");
   const productNotes = entries.filter((e) => e.type === "product");
@@ -305,7 +311,9 @@ function knowledgeBasePrompt(entries: KnowledgeEntryRow[]) {
 
   if (freeform.length > 0) {
     const items = freeform
-      .map((e, i) => `${i + 1}. Q: ${e.question}\nA: ${e.answer}${mediaLine(e)}`)
+      .map(
+        (e, i) => `${i + 1}. Q: ${e.question}\nA: ${e.answer}${mediaLine(e)}`,
+      )
       .join("\n\n");
     sections.push(
       "You have the following store-specific FAQ entries. If the shopper's " +
@@ -318,7 +326,7 @@ function knowledgeBasePrompt(entries: KnowledgeEntryRow[]) {
         "including any '#t=...' part at the end — that's what makes the " +
         "video start at the right moment. If the entry also has a 'Video " +
         "timestamp' line, say that time range in your own words just " +
-        "before the URL (e.g. \"it's shown from 0:10 to 0:15\"), and never " +
+        'before the URL (e.g. "it\'s shown from 0:10 to 0:15"), and never ' +
         "put the timestamp line itself in your reply. Don't use these " +
         "answers for unrelated questions.\n\n" +
         items,
@@ -448,7 +456,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       // A redeemed unlock code (see plan.server.ts) counts as paid the same
       // as a real Shopify subscription — both Monthly and Pro plan include
       // unlimited conversations.
-      const isPaid = Boolean(settings.planOverride) || (await hasActiveSubscription(admin));
+      const isPaid =
+        Boolean(settings.planOverride) || (await hasActiveSubscription(admin));
       if (!isPaid) {
         return cors(
           new Response(
@@ -531,7 +540,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
     await prisma.conversation.update({
       where: { shop_conversationId: { shop: session.shop, conversationId } },
-      data: { workflowId: workflow.id, workflowQuestionIndex: 0, workflowAnswers: [] },
+      data: {
+        workflowId: workflow.id,
+        workflowQuestionIndex: 0,
+        workflowAnswers: [],
+      },
     });
 
     await prisma.chatMessage.create({
@@ -556,7 +569,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     );
   }
 
-  const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
+  const lastMessage =
+    messages.length > 0 ? messages[messages.length - 1] : null;
   if (lastMessage && lastMessage.role === "user") {
     await prisma.chatMessage.create({
       data: {
@@ -583,9 +597,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // client's signal (ai-chat-widget.js) to drop the empty assistant bubble
   // rather than show one that never fills in.
   if (conversationRecord?.aiPaused) {
-    return cors(
-      plainTextResponse("", { "X-Conversation-Id": conversationId }),
-    );
+    return cors(plainTextResponse("", { "X-Conversation-Id": conversationId }));
   }
 
   // The shopper already asked for a human on an earlier turn (needsHuman)
@@ -636,7 +648,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const currentQuestion = questions[currentIndex];
 
     if (workflow && currentQuestion) {
-      const priorAnswers = parseWorkflowAnswers(conversationRecord.workflowAnswers);
+      const priorAnswers = parseWorkflowAnswers(
+        conversationRecord.workflowAnswers,
+      );
       const nextAnswers: WorkflowAnswer[] = [
         ...priorAnswers,
         {
@@ -651,8 +665,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       if (nextQuestion) {
         // More questions remain — serve the next one deterministically.
         await prisma.conversation.update({
-          where: { shop_conversationId: { shop: session.shop, conversationId } },
-          data: { workflowQuestionIndex: nextIndex, workflowAnswers: nextAnswers },
+          where: {
+            shop_conversationId: { shop: session.shop, conversationId },
+          },
+          data: {
+            workflowQuestionIndex: nextIndex,
+            workflowAnswers: nextAnswers,
+          },
         });
 
         await prisma.chatMessage.create({
@@ -715,17 +734,36 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   );
   const collectionFilter = collectionIdFilter(settings.knowledgeCollections);
   const allowedCollectionGids = collectionGidSet(settings.knowledgeCollections);
-  const knowledgeEntries = await prisma.knowledgeEntry.findMany({
-    where: { shop: session.shop },
-  });
-  const storeAudit = await prisma.storeAudit.findUnique({
-    where: { shop: session.shop },
-    select: { storeContext: true },
-  });
-  // The synced catalogue snapshot and page index (see catalog-sync.server.ts).
-  // Both are orientation only — the snapshot deliberately holds no inventory,
-  // so availability still comes from the live searchProducts call below.
-  const [catalogProducts, catalogSync, storePages, catalogEntries] = await Promise.all([
+  // These 6 reads only ever depend on `session.shop` and nothing computed
+  // above, so they're batched into one $transaction instead of 6 separate
+  // awaited round trips. DATABASE_URL is pinned to connection_limit=1 (see
+  // db.server.ts) — a serverless function sharing a pooler with another
+  // app's data — so 6 individually-awaited queries each pay a full
+  // Vercel-to-Supabase network round trip in strict sequence. Prisma's
+  // array-form $transaction sends them as one batched request over that
+  // same single connection instead, which is what was actually making every
+  // chat turn (and especially a workflow's final "recommend a product" turn,
+  // which also has its own extra writes before this point) feel slow before
+  // the Gemini call even starts.
+  const [
+    knowledgeEntries,
+    storeAudit,
+    catalogProducts,
+    catalogSync,
+    storePages,
+    catalogEntries,
+  ] = await prisma.$transaction([
+    prisma.knowledgeEntry.findMany({
+      where: { shop: session.shop },
+    }),
+    prisma.storeAudit.findUnique({
+      where: { shop: session.shop },
+      select: { storeContext: true },
+    }),
+    // The synced catalogue snapshot and page index (see
+    // catalog-sync.server.ts). Both are orientation only — the snapshot
+    // deliberately holds no inventory, so availability still comes from
+    // the live searchProducts call below.
     prisma.catalogProduct.findMany({
       where: { shop: session.shop },
       select: {
@@ -800,7 +838,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       catalogOverviewPrompt(catalogProducts),
       storePagesPrompt(storePages),
       catalogEntriesPrompt(catalogEntries),
-      storefrontPrompt(catalogSync?.storeUrl ?? null, catalogSync?.platform ?? null),
+      storefrontPrompt(
+        catalogSync?.storeUrl ?? null,
+        catalogSync?.platform ?? null,
+      ),
       STOCK_TOOL_INSTRUCTION,
       ORDER_TOOL_INSTRUCTION,
       PERSONALIZATION_TOOL_INSTRUCTION,
@@ -819,7 +860,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     // conversion only happens on this derived copy handed to the model.
     messages: messages.map((m) =>
       m.role === "user"
-        ? ({ role: m.role, content: toGeminiMessageContent(String(m.content)) } as ModelMessage)
+        ? ({
+            role: m.role,
+            content: toGeminiMessageContent(String(m.content)),
+          } as ModelMessage)
         : m,
     ),
     stopWhen: stepCountIs(4),
@@ -922,7 +966,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
                 query: usesCodeSideCollectionFilter
                   ? keyword!
                   : buildProductQuery(keyword, collectionFilter),
-                first: usesCodeSideCollectionFilter || queryHasCollectionGroup ? 25 : 5,
+                first:
+                  usesCodeSideCollectionFilter || queryHasCollectionGroup
+                    ? 25
+                    : 5,
                 // Unset, `products` defaults to sorting by internal id — a
                 // fixed order with no relation to the conversation, which
                 // made every generic "what do you sell" browse return the
@@ -963,24 +1010,27 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           // resolves correctly since the widget only ever runs embedded on
           // the storefront it's searching. See buildProductUrl for the
           // headless-storefront override.
-          const mapped = products.slice(0, 5).map((p: Record<string, unknown>) => ({
-            title: p.title,
-            handle: p.handle,
-            url: buildProductUrl(p, catalogSync),
-            price: (p.priceRangeV2 as { minVariantPrice?: unknown } | undefined)
-              ?.minVariantPrice,
-            image: (p.featuredImage as { url?: unknown } | undefined)?.url,
-            inStock: ((p.totalInventory as number) ?? 0) > 0,
-            productType: p.productType || null,
-            description: p.description
-              ? String(p.description).slice(0, MAX_PRODUCT_DESCRIPTION_CHARS)
-              : null,
-            // Variant-level availability, so the assistant can say "size M is
-            // sold out but L and XL are in" instead of only knowing whether
-            // the product as a whole has any stock at all. Omitted for
-            // single-variant products, where it's just noise in the prompt.
-            variants: summarizeVariants(p.variants),
-          }));
+          const mapped = products
+            .slice(0, 5)
+            .map((p: Record<string, unknown>) => ({
+              title: p.title,
+              handle: p.handle,
+              url: buildProductUrl(p, catalogSync),
+              price: (
+                p.priceRangeV2 as { minVariantPrice?: unknown } | undefined
+              )?.minVariantPrice,
+              image: (p.featuredImage as { url?: unknown } | undefined)?.url,
+              inStock: ((p.totalInventory as number) ?? 0) > 0,
+              productType: p.productType || null,
+              description: p.description
+                ? String(p.description).slice(0, MAX_PRODUCT_DESCRIPTION_CHARS)
+                : null,
+              // Variant-level availability, so the assistant can say "size M is
+              // sold out but L and XL are in" instead of only knowing whether
+              // the product as a whole has any stock at all. Omitted for
+              // single-variant products, where it's just noise in the prompt.
+              variants: summarizeVariants(p.variants),
+            }));
 
           lastProductResults = mapped.length > 0 ? mapped : null;
 
@@ -993,7 +1043,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         inputSchema: z.object({
           orderNumber: z
             .string()
-            .describe("The order number the shopper gave you, digits only or with a leading #"),
+            .describe(
+              "The order number the shopper gave you, digits only or with a leading #",
+            ),
         }),
         execute: async ({ orderNumber }) => {
           const name = normalizeOrderNumber(orderNumber);
@@ -1048,16 +1100,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
             return { found: false, reason: "not_found" };
           }
 
-          const conversationEmail = conversationContact?.customerEmail?.toLowerCase() ?? "";
-          const conversationPhone = normalizePhone(conversationContact?.customerPhone);
+          const conversationEmail =
+            conversationContact?.customerEmail?.toLowerCase() ?? "";
+          const conversationPhone = normalizePhone(
+            conversationContact?.customerPhone,
+          );
 
           const orderEmail = String(order.customer?.email ?? "").toLowerCase();
           const orderPhone = normalizePhone(
             order.customer?.phone ?? order.shippingAddress?.phone,
           );
 
-          const emailMatches = conversationEmail && orderEmail && conversationEmail === orderEmail;
-          const phoneMatches = conversationPhone && orderPhone && conversationPhone === orderPhone;
+          const emailMatches =
+            conversationEmail && orderEmail && conversationEmail === orderEmail;
+          const phoneMatches =
+            conversationPhone && orderPhone && conversationPhone === orderPhone;
 
           if (!emailMatches && !phoneMatches) {
             return { found: false, reason: "verification_failed" };
@@ -1130,13 +1187,17 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           reason: z
             .string()
             .optional()
-            .describe("Short note on why they want a human, e.g. 'wants a refund'"),
+            .describe(
+              "Short note on why they want a human, e.g. 'wants a refund'",
+            ),
         }),
         execute: async ({ reason }) => {
           handoffRequested = true;
 
           await prisma.conversation.update({
-            where: { shop_conversationId: { shop: session.shop, conversationId } },
+            where: {
+              shop_conversationId: { shop: session.shop, conversationId },
+            },
             data: { needsHuman: true, needsHumanRequestedAt: new Date() },
           });
 
@@ -1156,7 +1217,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         inputSchema: z.object({
           url: z
             .string()
-            .describe("The product's storefront url, exactly as returned by searchProducts"),
+            .describe(
+              "The product's storefront url, exactly as returned by searchProducts",
+            ),
           title: z
             .string()
             .optional()

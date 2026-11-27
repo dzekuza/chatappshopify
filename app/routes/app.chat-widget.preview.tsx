@@ -31,7 +31,10 @@ import {
 } from "../catalog-context.server";
 import prisma from "../db.server";
 import { describeRange, withMediaFragment } from "../media-timestamp";
-import { parseWorkflowAnswers, workflowRecommendationPrompt } from "../workflows";
+import {
+  parseWorkflowAnswers,
+  workflowRecommendationPrompt,
+} from "../workflows";
 
 const MAX_MESSAGES = 20;
 
@@ -86,7 +89,9 @@ function collectionIdFilter(knowledgeCollections: unknown) {
     ? (knowledgeCollections as KnowledgeCollection[])
     : [];
   const ids = collections
-    .map((c) => String(c?.id ?? "").replace(/^gid:\/\/shopify\/Collection\//, ""))
+    .map((c) =>
+      String(c?.id ?? "").replace(/^gid:\/\/shopify\/Collection\//, ""),
+    )
     .filter(Boolean);
   if (ids.length === 0) return "";
   return `(${ids.map((id) => `collection_id:${id}`).join(" OR ")})`;
@@ -100,7 +105,10 @@ function collectionIdFilter(knowledgeCollections: unknown) {
 // parenthesized collection_id OR-group silently returns zero results even
 // when each half matches alone) — collectionGidSet + the searchProducts
 // tool below handle that combination by filtering in code instead.
-function buildProductQuery(keywords: string | undefined, collectionFilter: string) {
+function buildProductQuery(
+  keywords: string | undefined,
+  collectionFilter: string,
+) {
   return [keywords?.trim(), collectionFilter].filter(Boolean).join(" AND ");
 }
 
@@ -171,7 +179,9 @@ function knowledgeBasePrompt(entries: KnowledgeEntryRow[]) {
 
   if (freeform.length > 0) {
     const items = freeform
-      .map((e, i) => `${i + 1}. Q: ${e.question}\nA: ${e.answer}${mediaLine(e)}`)
+      .map(
+        (e, i) => `${i + 1}. Q: ${e.question}\nA: ${e.answer}${mediaLine(e)}`,
+      )
       .join("\n\n");
     sections.push(
       "You have the following store-specific FAQ entries. If the shopper's " +
@@ -184,7 +194,7 @@ function knowledgeBasePrompt(entries: KnowledgeEntryRow[]) {
         "including any '#t=...' part at the end — that's what makes the " +
         "video start at the right moment. If the entry also has a 'Video " +
         "timestamp' line, say that time range in your own words just " +
-        "before the URL (e.g. \"it's shown from 0:10 to 0:15\"), and never " +
+        'before the URL (e.g. "it\'s shown from 0:10 to 0:15"), and never ' +
         "put the timestamp line itself in your reply. Don't use these " +
         "answers for unrelated questions.\n\n" +
         items,
@@ -278,7 +288,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // Conversation row to persist it on here), and only tells the server once
   // it's time for the actual AI recommendation.
   const workflowTopicLabel =
-    typeof body?.workflowTopicLabel === "string" ? body.workflowTopicLabel.trim() : "";
+    typeof body?.workflowTopicLabel === "string"
+      ? body.workflowTopicLabel.trim()
+      : "";
   const workflowAnswers = parseWorkflowAnswers(body?.workflowAnswers);
   const workflowRecommendationContext =
     workflowTopicLabel && workflowAnswers.length > 0
@@ -286,17 +298,31 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       : null;
   const collectionFilter = collectionIdFilter(body?.knowledgeCollections);
   const allowedCollectionGids = collectionGidSet(body?.knowledgeCollections);
-  const knowledgeEntries = await prisma.knowledgeEntry.findMany({
-    where: { shop: session.shop },
-  });
-  const storeAudit = await prisma.storeAudit.findUnique({
-    where: { shop: session.shop },
-    select: { storeContext: true },
-  });
-  // The synced catalogue snapshot and page index (see catalog-sync.server.ts).
-  // Both are orientation only — the snapshot deliberately holds no inventory,
-  // so availability still comes from the live searchProducts call below.
-  const [catalogProducts, catalogSync, storePages, catalogEntries] = await Promise.all([
+  // These 6 reads only ever depend on `session.shop` — batched into one
+  // $transaction instead of 6 separately-awaited round trips. See the same
+  // change in apps.chat-widget.chat.tsx for why: DATABASE_URL is pinned to
+  // connection_limit=1 (db.server.ts), so every individually-awaited query
+  // here pays a full Vercel-to-Supabase round trip in strict sequence before
+  // the Gemini call even starts.
+  const [
+    knowledgeEntries,
+    storeAudit,
+    catalogProducts,
+    catalogSync,
+    storePages,
+    catalogEntries,
+  ] = await prisma.$transaction([
+    prisma.knowledgeEntry.findMany({
+      where: { shop: session.shop },
+    }),
+    prisma.storeAudit.findUnique({
+      where: { shop: session.shop },
+      select: { storeContext: true },
+    }),
+    // The synced catalogue snapshot and page index (see
+    // catalog-sync.server.ts). Both are orientation only — the snapshot
+    // deliberately holds no inventory, so availability still comes from
+    // the live searchProducts call below.
     prisma.catalogProduct.findMany({
       where: { shop: session.shop },
       select: {
@@ -339,7 +365,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       catalogOverviewPrompt(catalogProducts),
       storePagesPrompt(storePages),
       catalogEntriesPrompt(catalogEntries),
-      storefrontPrompt(catalogSync?.storeUrl ?? null, catalogSync?.platform ?? null),
+      storefrontPrompt(
+        catalogSync?.storeUrl ?? null,
+        catalogSync?.platform ?? null,
+      ),
       STOCK_TOOL_INSTRUCTION,
       ORDER_TOOL_INSTRUCTION,
       HANDOFF_TOOL_INSTRUCTION,
@@ -426,7 +455,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
                 query: usesCodeSideCollectionFilter
                   ? keyword!
                   : buildProductQuery(keyword, collectionFilter),
-                first: usesCodeSideCollectionFilter || queryHasCollectionGroup ? 25 : 5,
+                first:
+                  usesCodeSideCollectionFilter || queryHasCollectionGroup
+                    ? 25
+                    : 5,
                 // See apps.chat-widget.chat.tsx — unset, `products` defaults
                 // to a fixed id order, so every generic browse returned the
                 // exact same first few SKUs regardless of the conversation.
@@ -463,24 +495,27 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           // opens links from inside the Shopify admin iframe, so the
           // fallback needs the shop's own absolute domain, not a relative
           // path. See buildProductUrl for the headless-storefront override.
-          const mapped = products.slice(0, 5).map((p: Record<string, unknown>) => ({
-            title: p.title,
-            handle: p.handle,
-            url: buildProductUrl(p, catalogSync, session.shop),
-            price: (p.priceRangeV2 as { minVariantPrice?: unknown } | undefined)
-              ?.minVariantPrice,
-            image: (p.featuredImage as { url?: unknown } | undefined)?.url,
-            inStock: ((p.totalInventory as number) ?? 0) > 0,
-            productType: p.productType || null,
-            description: p.description
-              ? String(p.description).slice(0, MAX_PRODUCT_DESCRIPTION_CHARS)
-              : null,
-            // Variant-level availability, so the assistant can say "size M is
-            // sold out but L and XL are in" instead of only knowing whether
-            // the product as a whole has any stock at all. Omitted for
-            // single-variant products, where it's just noise in the prompt.
-            variants: summarizeVariants(p.variants),
-          }));
+          const mapped = products
+            .slice(0, 5)
+            .map((p: Record<string, unknown>) => ({
+              title: p.title,
+              handle: p.handle,
+              url: buildProductUrl(p, catalogSync, session.shop),
+              price: (
+                p.priceRangeV2 as { minVariantPrice?: unknown } | undefined
+              )?.minVariantPrice,
+              image: (p.featuredImage as { url?: unknown } | undefined)?.url,
+              inStock: ((p.totalInventory as number) ?? 0) > 0,
+              productType: p.productType || null,
+              description: p.description
+                ? String(p.description).slice(0, MAX_PRODUCT_DESCRIPTION_CHARS)
+                : null,
+              // Variant-level availability, so the assistant can say "size M is
+              // sold out but L and XL are in" instead of only knowing whether
+              // the product as a whole has any stock at all. Omitted for
+              // single-variant products, where it's just noise in the prompt.
+              variants: summarizeVariants(p.variants),
+            }));
 
           lastProductResults = mapped.length > 0 ? mapped : null;
 
@@ -493,7 +528,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         inputSchema: z.object({
           orderNumber: z
             .string()
-            .describe("The order number to look up, digits only or with a leading #"),
+            .describe(
+              "The order number to look up, digits only or with a leading #",
+            ),
         }),
         execute: async ({ orderNumber }) => {
           const name = normalizeOrderNumber(orderNumber);
@@ -572,7 +609,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           reason: z
             .string()
             .optional()
-            .describe("Short note on why they want a human, e.g. 'wants a refund'"),
+            .describe(
+              "Short note on why they want a human, e.g. 'wants a refund'",
+            ),
         }),
         execute: async ({ reason }) => {
           return { requested: true, reason: reason ?? null, preview: true };

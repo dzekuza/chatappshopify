@@ -14,12 +14,39 @@ updated: 2026-11-27
 
 ## Current focus
 
-Product links/navigation now re-homed onto the storefront the shopper is on
-(ohubo: `checkout.ohubo.com/products/x` → `ohubo.com/products/x`). Committed
-locally, not pushed — a push to `main` deploys it.
+Diagnosed the "suggesting a product feels slow" report (seen live on ohubo's
+Buyer's Guide workflow): both chat routes paid 6 fully sequential DB round
+trips before the Gemini call even started, because `DATABASE_URL` is pinned
+to `connection_limit=1` (db.server.ts — intentional, shared Supabase
+pooler). Batched them into one `prisma.$transaction([...])` in both
+`apps.chat-widget.chat.tsx` and `app.chat-widget.preview.tsx`. Typecheck
+clean; **uncommitted, not pushed, not yet verified against a live chat.**
+Product links/navigation re-homed onto the storefront the shopper is on
+(ohubo: `checkout.ohubo.com/products/x` → `ohubo.com/products/x`) is also
+still committed locally, not pushed — a push to `main` deploys both.
 
 ## Done recently
 
+- **Batched the 6 per-turn DB reads into one `$transaction`
+  (uncommitted).** `knowledgeEntry.findMany` / `storeAudit.findUnique` /
+  `catalogProduct.findMany` / `catalogSync.findUnique` / `storePage.findMany`
+  / `catalogEntry.findMany` only ever depend on `session.shop`, but were 2
+  separately-awaited calls followed by a `Promise.all` of the other 4 — with
+  `connection_limit=1`, `Promise.all` doesn't actually parallelize anything
+  (the pool queues them on the one connection anyway), so this was 6 full
+  serial network round trips to Supabase on every chat turn, worse on a
+  workflow's final "recommend a product" turn which has its own extra writes
+  first. Replaced with a single `prisma.$transaction([...])` array in both
+  `apps.chat-widget.chat.tsx` and the admin preview route
+  (`app.chat-widget.preview.tsx`), which shares the same pattern. Did not
+  touch `connection_limit` itself (that's a deliberate tradeoff from a past
+  pool-timeout incident — see `.env.example`) or the `searchProducts`
+  Admin GraphQL query's `first: 25`/nested `variants`/`collections` cost when
+  a shop has knowledge-collection scoping configured (ohubo has 2) — a
+  secondary, smaller suspect, left alone since narrowing it previously
+  caused the "only Mira ever recommended" regression (see the code comments
+  on `usesCodeSideCollectionFilter`). Not yet confirmed to actually fix the
+  reported slowness live — needs ohubo to re-test after this ships.
 - **Storefront-origin product links (committed locally, not pushed).**
   `toStorefrontUrl()` in `ai-chat-widget.js` moves a `/products/` url from the
   shop's own hosts (`*.myshopify.com`, sibling subdomains like `checkout.`)
@@ -63,7 +90,7 @@ locally, not pushed — a push to `main` deploys it.
   of rows, see
   below) still left `<s-scroll-box maxBlockSize="...">` in place as the
   outer scroll container for both the conversation list and the message
-  thread — and it *still* didn't clip/scroll correctly: a live screenshot
+  thread — and it _still_ didn't clip/scroll correctly: a live screenshot
   showed the reply `<Form>` (a sibling right after the scroll-box in the
   DOM) visually overlapping earlier message bubbles, meaning the scroll
   box's children were painting past its assigned height instead of being
@@ -97,10 +124,10 @@ locally, not pushed — a push to `main` deploys it.
   (committed & pushed, `5149708`). New `NEEDS_HUMAN_HOLDING_MESSAGE` constant +
   early-return branch in `apps.chat-widget.chat.tsx`, right after the
   `aiPaused` check: once `conversationRecord.needsHuman` is true (shopper
-  asked for a human on an *earlier* turn) and no one's joined yet
+  asked for a human on an _earlier_ turn) and no one's joined yet
   (`aiPaused` still false), every further message gets the same short
   "I've flagged this for our team…" reply instead of a full AI turn with
-  tool calls — the turn that actually *requests* the handoff still gets a
+  tool calls — the turn that actually _requests_ the handoff still gets a
   full reply, since `conversationRecord` reflects pre-turn state.
   `HANDOFF_TOOL_INSTRUCTION` reworded to stop telling the model to promise
   ongoing full help it won't actually give. Requested by ohubo after
@@ -151,9 +178,14 @@ locally, not pushed — a push to `main` deploys it.
 - The "Take over" button above is finished and verified (typecheck/lint/
   build clean, a Polaris-prop review found nothing to fix) but **not
   committed, not pushed**. No database/migration changes needed.
+- The DB-batching fix above is typecheck-clean but **not committed, not
+  pushed, and not verified against a live Vercel deploy** (can't measure
+  real Supabase round-trip latency locally).
 
 ## Next up
 
+- Commit and push the DB-batching fix, then have ohubo re-test whether the
+  Buyer's Guide / "suggest a product" turn still feels slow.
 - Commit and push the Take over button, then have ohubo re-test the whole
   handoff flow end to end — AI pause, status badge/notice, holding reply,
   sentinel stripping, Take over, and Activity's scrolling (which took three
@@ -169,7 +201,7 @@ locally, not pushed — a push to `main` deploys it.
   change (and everything since) only went out for the prod config
   (`shopify app deploy --config ai-chat-app`, via `deploy-prod.yml` CI).
   The dev app/config has no CI step — still needs `npm run deploy --
-  config dev` by hand.
+config dev` by hand.
 - Fill the rest of the architecture/backend vault notes
   (`obsidian/architecture/*`, `obsidian/backend/*`) from the real codebase —
   still mostly unfilled `wip` templates from the vault scaffold.
