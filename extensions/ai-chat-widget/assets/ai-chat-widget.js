@@ -31,7 +31,10 @@
   // body regardless of content type, and no preflight is ever needed.
   function isCrossOrigin(endpoint) {
     try {
-      return new URL(endpoint, window.location.href).origin !== window.location.origin;
+      return (
+        new URL(endpoint, window.location.href).origin !==
+        window.location.origin
+      );
     } catch (err) {
       return false;
     }
@@ -570,7 +573,9 @@
     }
 
     function proactiveStoreFor(frequency) {
-      return frequency === "once_per_session" ? "sessionStorage" : "localStorage";
+      return frequency === "once_per_session"
+        ? "sessionStorage"
+        : "localStorage";
     }
 
     function proactiveAlreadyShown(rule) {
@@ -604,7 +609,8 @@
       var handles = audience.handles || [];
       if (!handles.length) return true;
       for (var i = 0; i < handles.length; i++) {
-        if (window.location.pathname.indexOf("/" + handles[i]) !== -1) return true;
+        if (window.location.pathname.indexOf("/" + handles[i]) !== -1)
+          return true;
       }
       return false;
     }
@@ -687,9 +693,12 @@
 
       if (trigger.type === "time_on_page") {
         proactiveTimers.push(
-          setTimeout(function () {
-            showProactive(rule);
-          }, (trigger.seconds || 15) * 1000),
+          setTimeout(
+            function () {
+              showProactive(rule);
+            },
+            (trigger.seconds || 15) * 1000,
+          ),
         );
         return;
       }
@@ -725,7 +734,10 @@
       }
 
       if (trigger.type === "return_visit") {
-        var visits = parseInt(readStore("localStorage", PROACTIVE_VISITS_KEY) || "0", 10);
+        var visits = parseInt(
+          readStore("localStorage", PROACTIVE_VISITS_KEY) || "0",
+          10,
+        );
         if (!(visits >= (trigger.minVisits || 2))) return;
         proactiveTimers.push(
           setTimeout(function () {
@@ -757,9 +769,12 @@
             }
             if (!(cart.item_count > 0)) return;
             proactiveTimers.push(
-              setTimeout(function () {
-                showProactive(rule);
-              }, (trigger.seconds || 30) * 1000),
+              setTimeout(
+                function () {
+                  showProactive(rule);
+                },
+                (trigger.seconds || 30) * 1000,
+              ),
             );
           })
           .catch(function () {});
@@ -779,7 +794,10 @@
       if (contact) return;
       if (root.classList.contains("aicw-open")) return;
 
-      var visits = parseInt(readStore("localStorage", PROACTIVE_VISITS_KEY) || "0", 10);
+      var visits = parseInt(
+        readStore("localStorage", PROACTIVE_VISITS_KEY) || "0",
+        10,
+      );
       writeStore(
         "localStorage",
         PROACTIVE_VISITS_KEY,
@@ -790,7 +808,8 @@
         readStore("sessionStorage", PROACTIVE_COOLDOWN_KEY) || "0",
         10,
       );
-      if (lastShown > 0 && Date.now() - lastShown < PROACTIVE_COOLDOWN_MS) return;
+      if (lastShown > 0 && Date.now() - lastShown < PROACTIVE_COOLDOWN_MS)
+        return;
 
       for (var i = 0; i < rules.length; i++) {
         var rule = rules[i];
@@ -1111,7 +1130,11 @@
     var vv = window.visualViewport;
 
     function syncViewport() {
-      if (!vv || !mobileQuery.matches || !root.classList.contains("aicw-open")) {
+      if (
+        !vv ||
+        !mobileQuery.matches ||
+        !root.classList.contains("aicw-open")
+      ) {
         root.style.removeProperty("--aicw-vv-h");
         root.style.removeProperty("--aicw-vv-bottom");
         return;
@@ -1120,7 +1143,7 @@
       root.style.setProperty(
         "--aicw-vv-bottom",
         Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) +
-          "px"
+          "px",
       );
     }
 
@@ -1179,14 +1202,16 @@
     // base prompt instructs the model to emit) so the label doesn't leak
     // into the rendered text — the model doesn't always drop the label even
     // though it's only supposed to echo the bare URL.
-    var LABELED_MEDIA_LINE_REGEX = /^[ \t]*(?:Video|Image)[ \t]*:[ \t]*(https?:\/\/\S+)[ \t]*$/im;
+    var LABELED_MEDIA_LINE_REGEX =
+      /^[ \t]*(?:Video|Image)[ \t]*:[ \t]*(https?:\/\/\S+)[ \t]*$/im;
     // The trailing `[?#]` alternative keeps a `#t=10,15` media fragment (a
     // knowledge entry's video timestamp) attached to the URL instead of
     // truncating the match at the extension.
     var VIDEO_EXT_REGEX = /\.(?:mp4|mov|webm|m3u8)(?:[?#]|$)/i;
     var IMAGE_EXT_REGEX = /\.(?:jpe?g|png|gif|webp|svg)(?:[?#]|$)/i;
     var VIDEO_URL_REGEX = /https?:\/\/\S+\.(?:mp4|mov|webm|m3u8)(?:[?#]\S*)?/i;
-    var IMAGE_URL_REGEX = /https?:\/\/\S+\.(?:jpe?g|png|gif|webp|svg)(?:[?#]\S*)?/i;
+    var IMAGE_URL_REGEX =
+      /https?:\/\/\S+\.(?:jpe?g|png|gif|webp|svg)(?:[?#]\S*)?/i;
 
     function extractMedia(text) {
       var labeled = text.match(LABELED_MEDIA_LINE_REGEX);
@@ -1205,11 +1230,21 @@
       }
       var video = text.match(VIDEO_URL_REGEX);
       if (video) {
-        return { url: video[0], isVideo: true, matchText: video[0], index: video.index };
+        return {
+          url: video[0],
+          isVideo: true,
+          matchText: video[0],
+          index: video.index,
+        };
       }
       var image = text.match(IMAGE_URL_REGEX);
       if (image) {
-        return { url: image[0], isVideo: false, matchText: image[0], index: image.index };
+        return {
+          url: image[0],
+          isVideo: false,
+          matchText: image[0],
+          index: image.index,
+        };
       }
       return null;
     }
@@ -1229,7 +1264,7 @@
 
     function appendSafeLink(el, href, label) {
       var a = document.createElement("a");
-      a.href = href;
+      a.href = toStorefrontUrl(href);
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       a.textContent = label;
@@ -1262,7 +1297,11 @@
           continue;
         }
 
-        if (part.slice(0, 2) === "**" && part.slice(-2) === "**" && part.length > 4) {
+        if (
+          part.slice(0, 2) === "**" &&
+          part.slice(-2) === "**" &&
+          part.length > 4
+        ) {
           var strong = document.createElement("strong");
           strong.textContent = part.slice(2, -2);
           el.appendChild(strong);
@@ -1272,7 +1311,9 @@
         if (/^https?:\/\//.test(part)) {
           var trailingMatch = part.match(TRAILING_PUNCTUATION_REGEX);
           var trailing = trailingMatch ? trailingMatch[0] : "";
-          var url = trailing ? part.slice(0, part.length - trailing.length) : part;
+          var url = trailing
+            ? part.slice(0, part.length - trailing.length)
+            : part;
           if (isHttpUrl(url)) {
             appendSafeLink(el, url, url);
             if (trailing) el.appendChild(document.createTextNode(trailing));
@@ -1407,13 +1448,65 @@
       };
     }
 
+    // Shopify hands out product urls on the shop's primary domain
+    // (Product.onlineStoreUrl), and that isn't always the storefront the
+    // shopper is on: a headless store's primary domain is often its checkout
+    // host (e.g. checkout.example.com while Hydrogen serves example.com), and
+    // an unpublished-theme shop falls back to *.myshopify.com. Following such
+    // a link sends the shopper off the storefront, and navigateToProduct's
+    // same-origin guard refused it outright, so "taking you to the product"
+    // did nothing. A product page lives at the same path on the storefront,
+    // so re-home a /products/ url from the shop's own hosts onto the current
+    // origin. Only hosts that are plainly the same shop are rewritten
+    // (*.myshopify.com, or a sibling subdomain of the current host), so an
+    // unrelated site's link is left alone.
+    var PRODUCT_PATH_REGEX = /(^|\/)products\/[^/]+/;
+
+    function isSameShopHost(host) {
+      var current = window.location.hostname.toLowerCase();
+      host = host.toLowerCase();
+      if (/\.myshopify\.com$/.test(host)) return true;
+      var currentBase = current.replace(/^www\./, "");
+      if (host.replace(/^www\./, "") === currentBase) return true;
+      // Sibling subdomain: checkout.example.com next to example.com or
+      // shop.example.com. A bare public suffix ("com") never counts.
+      var parent = host.split(".").slice(1).join(".");
+      if (parent.indexOf(".") === -1) return false;
+      return (
+        currentBase === parent ||
+        currentBase.slice(-(parent.length + 1)) === "." + parent
+      );
+    }
+
+    function toStorefrontUrl(url) {
+      try {
+        var resolved = new URL(url, window.location.href);
+        if (resolved.origin === window.location.origin) return resolved.href;
+        if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
+          return url;
+        }
+        if (!PRODUCT_PATH_REGEX.test(resolved.pathname)) return url;
+        if (!isSameShopHost(resolved.hostname)) return url;
+        return (
+          window.location.origin +
+          resolved.pathname +
+          resolved.search +
+          resolved.hash
+        );
+      } catch (err) {
+        return url;
+      }
+    }
+
     // Same-origin product urls only — never hand a shopper's browser off to
     // an arbitrary host from model output. Relative urls (e.g.
     // "/products/x") resolve against the current page and are always
     // same-origin.
     function isSameOriginUrl(url) {
       try {
-        return new URL(url, window.location.href).origin === window.location.origin;
+        return (
+          new URL(url, window.location.href).origin === window.location.origin
+        );
       } catch (err) {
         return false;
       }
@@ -1429,9 +1522,10 @@
 
     function navigateToProduct(navigateTarget) {
       if (!navigateTarget || !navigateTarget.url) return;
-      if (!isSameOriginUrl(navigateTarget.url)) return;
+      var targetUrl = toStorefrontUrl(navigateTarget.url);
+      if (!isSameOriginUrl(targetUrl)) return;
 
-      var destination = new URL(navigateTarget.url, window.location.href);
+      var destination = new URL(targetUrl, window.location.href);
       if (
         destination.pathname === window.location.pathname &&
         destination.search === window.location.search
@@ -1465,7 +1559,7 @@
       products.forEach(function (product) {
         var card = document.createElement("a");
         card.className = "aicw-product-card";
-        card.href = product.url || "#";
+        card.href = product.url ? toStorefrontUrl(product.url) : "#";
         card.target = "_blank";
         card.rel = "noreferrer";
 
@@ -1567,7 +1661,8 @@
       }
 
       var remainder = (
-        text.slice(0, media.index) + text.slice(media.index + media.matchText.length)
+        text.slice(0, media.index) +
+        text.slice(media.index + media.matchText.length)
       ).trim();
 
       if (remainder) {
@@ -1589,7 +1684,10 @@
     }
 
     function fetchFeaturedProducts() {
-      if (!settings.showFeaturedProducts || !settings.featuredProductsCollectionHandle) {
+      if (
+        !settings.showFeaturedProducts ||
+        !settings.featuredProductsCollectionHandle
+      ) {
         return;
       }
       fetch(
@@ -1609,7 +1707,9 @@
               title: p.title,
               url: "/products/" + p.handle,
               image: p.images && p.images[0] ? p.images[0].src : null,
-              price: variant.price ? { amount: variant.price, currencyCode: "" } : null,
+              price: variant.price
+                ? { amount: variant.price, currencyCode: "" }
+                : null,
               inStock: variant.available !== false,
             };
           });

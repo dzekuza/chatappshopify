@@ -19,6 +19,14 @@ Entry format:
 - **Next:** the first thing to do next session
 ```
 
+## 2026-11-27 — Storefront-origin product links (ohubo "Help me choose" navigation)
+- **Changed:** `extensions/ai-chat-widget/assets/ai-chat-widget.js` — new `toStorefrontUrl()` /
+  `isSameShopHost()`; used by `navigateToProduct`, `renderProductCards` and `appendSafeLink`.
+- **Status:** typecheck + lint pass; helper unit-checked in Node against ohubo, myshopify, foreign and
+  `javascript:` urls. Committed locally on `main`, not pushed (push = prod deploy).
+- **Next:** push to deploy (Vercel serves `/widget/*` that ohubo proxies), then check "Help me choose"
+  on ohubo.com lands on `https://ohubo.com/products/<handle>`.
+
 ## 2026-11-03 — "Take over" button for the admin conversation page
 - **Changed:** ohubo asked for a button to take over a conversation
   outright. New `intent === "takeOver"` action branch in

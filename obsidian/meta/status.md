@@ -1,6 +1,6 @@
 ---
 tags: [meta, status]
-updated: 2026-11-03
+updated: 2026-11-27
 ---
 
 # Current status — chatappshopify
@@ -10,15 +10,23 @@ updated: 2026-11-03
 > it (don't append) whenever the state changes. History belongs in [[session-log]]
 > and [[changelog]], not here.
 
-**Last updated:** 2026-11-03
+**Last updated:** 2026-11-27
 
 ## Current focus
 
-New admin "Take over" button for the human-handoff flow (ohubo's request) —
-uncommitted, see "In progress".
+Product links/navigation now re-homed onto the storefront the shopper is on
+(ohubo: `checkout.ohubo.com/products/x` → `ohubo.com/products/x`). Committed
+locally, not pushed — a push to `main` deploys it.
 
 ## Done recently
 
+- **Storefront-origin product links (committed locally, not pushed).**
+  `toStorefrontUrl()` in `ai-chat-widget.js` moves a `/products/` url from the
+  shop's own hosts (`*.myshopify.com`, sibling subdomains like `checkout.`)
+  onto `window.location.origin` before the same-origin navigate guard, and for
+  product cards and in-text links. Fixes "Help me choose" ending without a page
+  change on ohubo. Needs a push (Vercel web app serves `/widget/*`, which ohubo
+  proxies; the CI `shopify app deploy` ships the theme-extension copy).
 - **"Take over" button on the admin conversation page (uncommitted).**
   Merchant can now pause the AI immediately, without typing a reply first —
   useful to claim a conversation while composing a longer answer. New

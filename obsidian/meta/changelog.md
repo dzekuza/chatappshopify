@@ -9,6 +9,19 @@ Chronological log of notable changes to the project. Newest first.
 This is a human-curated log — not a mirror of `git log`. Record *why*, not just
 *what*; the diff already covers *what*.
 
+## 2026-11-27 — Product links from the shop's checkout/myshopify host open on the storefront
+- ohubo reported that "Help me choose" ended with "taking you to the product page now" and the page
+  never changed. Shopify's `Product.onlineStoreUrl` points at the shop's primary domain, which on
+  ohubo is `checkout.ohubo.com` (Hydrogen serves `ohubo.com`). The widget's `navigateToProduct`
+  same-origin guard rightly refused that host, so nothing happened.
+- `ai-chat-widget.js` gained `toStorefrontUrl()`: a `/products/…` url whose host is plainly the same
+  shop (`*.myshopify.com`, or a sibling subdomain of the current host such as `checkout.`) is moved
+  onto `window.location.origin`, keeping path, query and hash. Applied to the navigate target, product
+  card hrefs and links inside chat text. Unrelated hosts are left untouched, and the same-origin
+  guard still runs after the rewrite, so model output can never send the shopper off-site.
+- Known edge: on a two-label public suffix (e.g. `.co.uk`) a `/products/` link to another shop on
+  the same suffix is also moved onto the current store (lands on this store, never off-site).
+
 ## 2026-11-03 — Starting a chat can now create a Shopify customer and/or a Klaviyo profile
 - Until now, the name/email/phone a shopper gives to start a chat (`apps.chat-widget.chat.tsx`'s
   contact gate) was written only to this app's own `Conversation` table — never synced anywhere else.
