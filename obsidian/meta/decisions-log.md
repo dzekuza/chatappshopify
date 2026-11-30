@@ -196,3 +196,10 @@ sending of its own.
   conversation's (`event: "resume"` on the messages route); otherwise it keeps its own conversation.
   Without that check, forwarding your own resume link would let you read what the recipient types
   next (flagged by the background security review, fixed before commit).
+- **Known residual risk (open).** The email is unverified, so an attacker can start a chat *with the
+  victim's email*, leave, and wait for an agent reply: Klaviyo then emails the victim a genuine link
+  to the attacker's conversation, the email check passes, and the attacker (who knows that id) can
+  read what the victim types there. A one-time link token doesn't help (the link legitimately goes
+  to the victim). Real fixes: give the conversation a new id when it is claimed through the link
+  (cost: the original device loses the thread), or verify the email with a one-time code before
+  resume. Needs merchant replies to a fake chat, so low likelihood; not built yet.
