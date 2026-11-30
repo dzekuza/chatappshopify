@@ -14,10 +14,10 @@ type StreamPart =
 // the function at 300 s.
 export const FIRST_OUTPUT_TIMEOUT_MS = 10_000;
 
-// After a model times out or returns a 5xx (Google-side overload, not
-// something wrong with one shop's key), later steps on this warm instance go
-// straight to the fallback for this long instead of each paying the full
-// timeout again.
+// After a model times out or returns a 5xx, later steps on this warm
+// instance go straight to the fallback for this long instead of each paying
+// the full timeout again. Keyed per credential (see `cooldownScope`), so one
+// shop's slow or broken own key never moves another shop off its model.
 const OVERLOAD_COOLDOWN_MS = 2 * 60 * 1000;
 const overloadedUntil = new Map<string, number>();
 
@@ -68,11 +68,17 @@ function beforeDeadline<T>(
  * past FIRST_OUTPUT_TIMEOUT_MS is re-run on `fallback` instead. Only the
  * start of a step can fall back — once output has streamed to the shopper,
  * a later failure surfaces as a normal stream error.
+ *
+ * `cooldownScope` identifies the API key in use: the shop's domain when it
+ * brings its own key, a fixed value for the app's shared key.
  */
 export function withModelFallback(
   primary: LanguageModelV4,
   fallback: LanguageModelV4,
+  cooldownScope: string,
 ): LanguageModelV4 {
+  const cooldownKey = `${cooldownScope}:${primary.modelId}`;
+
   async function streamPrimary(options: CallOptions): Promise<StreamResult> {
     const deadline = Date.now() + FIRST_OUTPUT_TIMEOUT_MS;
     const controller = new AbortController();
@@ -127,7 +133,7 @@ export function withModelFallback(
 
   function logFallback(error: unknown) {
     if (isOverload(error)) {
-      overloadedUntil.set(primary.modelId, Date.now() + OVERLOAD_COOLDOWN_MS);
+      overloadedUntil.set(cooldownKey, Date.now() + OVERLOAD_COOLDOWN_MS);
     }
     const reason = error instanceof Error ? error.message : String(error);
     console.warn(
@@ -136,7 +142,7 @@ export function withModelFallback(
   }
 
   function primaryCoolingDown() {
-    return (overloadedUntil.get(primary.modelId) ?? 0) > Date.now();
+    return (overloadedUntil.get(cooldownKey) ?? 0) > Date.now();
   }
 
   return {

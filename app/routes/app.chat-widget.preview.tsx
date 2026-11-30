@@ -361,6 +361,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     model: withModelFallback(
       google(geminiModel),
       google(fallbackGeminiModel(geminiModel)),
+      usesOwnKey ? session.shop : "shared-key",
     ),
     // See apps.chat-widget.chat.tsx — same stall cap as the storefront route.
     timeout: { chunkMs: 30_000, totalMs: 120_000 },

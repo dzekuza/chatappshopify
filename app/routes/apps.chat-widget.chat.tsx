@@ -837,6 +837,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     model: withModelFallback(
       google(geminiModel),
       google(fallbackGeminiModel(geminiModel)),
+      usesOwnKey ? session.shop : "shared-key",
     ),
     // Upper bound on a reply that has started but then stalls, so a hung
     // Gemini stream ends in the "assistant unavailable" message instead of

@@ -14,7 +14,14 @@ updated: 2026-11-30
 
 ## Current focus
 
-**2026-11-30 — Gemini fallback for slow/overloaded models (uncommitted).**
+**2026-11-30 — Fallback cooldown scoped per credential (uncommitted).** The
+fallback (pushed in 234614a) now keys its 2-min "skip overloaded model" cooldown
+by shop (own key) or `shared-key`, not by model alone. Model review: keep
+`gemini-3.5-flash-lite` as default (fastest, $0.30/$2.50 per 1M tokens);
+`gemini-3.6-flash` (ohubo's pick) is overloaded and doubles in price on
+2027-01-01; see [[session-log]] for the full comparison.
+
+**2026-11-30 — Gemini fallback for slow/overloaded models (pushed, 234614a).**
 ohubo's chat took 2 m 44 s to answer "Hello" and never answered "Labas" (Vercel
 killed it at 300 s). Cause: Google-side overload of `gemini-3.6-flash` (503
 "high demand" or no tokens for minutes) and no timeout on our call. New

@@ -19,6 +19,17 @@ Entry format:
 - **Next:** the first thing to do next session
 ```
 
+## 2026-11-30 — Per-credential fallback cooldown + Gemini model/price review
+
+- **Changed:** `withModelFallback` takes a `cooldownScope` (shop domain for own-key shops,
+  `"shared-key"` otherwise) so one shop's slow key can't move other shops off their model — flagged by
+  the automated security review of 234614a. Uncommitted.
+- **Model review (ohubo key, chat prompt + tool call):** 3.5-flash-lite 1.3–1.7 s ($0.30/$2.50 per 1M);
+  3.1-flash-lite 2.4 s / 22.8 s ($0.25/$1.50); 3.6-flash and 3.8-flash 503 overloaded ($0.75/$3.75,
+  doubling 2027-01-01); 3-flash-preview called the tool 4× and returned no text; 2.5-flash-lite "no longer
+  available to new users". No model change made.
+- **Next:** commit + push the cooldown fix; suggest ohubo moves from 3.6-flash to 3.5-flash-lite.
+
 ## 2026-11-30 — Fallback model when Gemini is overloaded (ohubo 3-min replies)
 
 - **Changed:** new `app/gemini-fallback.server.ts` (`withModelFallback`: 10 s first-output timeout,
