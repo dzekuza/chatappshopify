@@ -191,6 +191,12 @@ model Conversation {
   // an agent reply should also go out by email (Klaviyo).
   lastSeenAt            DateTime?
   leftAt                DateTime?
+  // Single-use resume token for the "agent replied" email link (see
+  // conversation-handoff.server.ts). Only a SHA-256 hash is stored; the link
+  // carries the raw token, never the conversationId (which is the key the
+  // history endpoint accepts, so it must not end up in analytics or logs).
+  resumeTokenHash       String?   @unique
+  resumeTokenExpiresAt  DateTime?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 

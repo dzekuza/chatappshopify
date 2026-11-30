@@ -18,8 +18,9 @@ updated: 2026-11-30
 Admin and Telegram now show whether a shopper has the chat open ("Online" /
 "Left 5 min ago"); the conversation id and contact persist 7 days in
 `localStorage`; an agent reply to a shopper who left goes out as a Klaviyo
-`Orby Agent Reply` event with a `?aicw=open&cid=` resume link. Needs: push
-(runs migration `20261130120000_add_conversation_presence` on deploy), then
+`Orby Agent Reply` event with a `?aicw=open&rt=<token>` resume link. Needs: push
+(runs migrations `20261130120000_add_conversation_presence` and
+`20261130130000_add_conversation_resume_token` on deploy), then
 ohubo builds the Klaviyo flow ([[klaviyo-agent-reply-flow]]) and needs
 `events:write` on its Klaviyo key. Not yet checked against a live store.
 

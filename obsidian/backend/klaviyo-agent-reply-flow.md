@@ -38,7 +38,7 @@ chat open…", "…also going to their email", "…gave no email", "Connect Klav
 | `agent_label`     | "Support agent"                          | sender line (`WidgetSettings.agentLabel`) |
 | `customer_name`   | "Jonas"                                  | greeting                                  |
 | `conversation_id` | "3f2c…"                                  | reference only                            |
-| `resume_url`      | `https://ohubo.com/?aicw=open&cid=3f2c…` | the "Continue the chat" button            |
+| `resume_url`      | `https://ohubo.com/?aicw=open&rt=Xk9…` | the "Continue the chat" button            |
 
 `resume_url` uses the storefront the last catalog sync found
 (`CatalogSync.storeUrl`), falling back to `https://<shop>.myshopify.com`. Run
@@ -74,10 +74,15 @@ means "has the chat panel open", because the widget only polls while it is open:
 
 ## Resume link in the widget
 
-`ai-chat-widget.js` reads `?aicw=open&cid=<id>` on load, strips it from the
-address bar and opens the panel. It adopts that conversation id only after the
-messages route (`event: "resume"`) confirms the shopper's email (stored, or
-entered at the gate) is the conversation's `customerEmail`, so a forwarded link
-cannot bind someone else's browser to a thread its sender can read. On the same
+`ai-chat-widget.js` reads `?aicw=open&rt=<token>` on load, strips it from the
+address bar and opens the panel. The token is random, single-use, expires after
+7 days and only its SHA-256 hash is stored (`Conversation.resumeTokenHash`); each
+new reply email replaces it, so only the latest link works. The messages route
+(`event: "resume"`) exchanges it for the conversation id only when the shopper's
+email (stored, or entered at the gate) is the conversation's `customerEmail`.
+The raw conversation id never appears in a URL, because it is the key the
+history endpoint accepts and landing-page URLs end up in analytics and logs.
+Recommended flow filter: Smart Sending on, or "has not been in this flow in the
+last 5 minutes", so one address can't be emailed in bursts. On the same
 device the thread shows at once (contact is in `localStorage` for 7 days); on
 another device the shopper re-enters name and email first, then the thread loads.

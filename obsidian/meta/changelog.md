@@ -19,8 +19,8 @@ This is a human-curated log — not a mirror of `git log`. Record *why*, not jus
   confirmation after a swipe-reply now says whether the shopper has the chat open or will get it by
   email (and escapes the customer name, which went into HTML-mode messages unescaped before).
 - **Resume:** `aicw-conversation-id` and `aicw-contact` now live in `localStorage` for 7 days
-  (sliding), with old `sessionStorage` values adopted once. A `?aicw=open&cid=` link reopens a given
-  conversation, but only once the server confirms the shopper's email matches it. Agent replies no
+  (sliding), with old `sessionStorage` values adopted once. A `?aicw=open&rt=<token>` link reopens a given
+  conversation via a single-use 7-day token (the raw id never goes in a URL), but only once the server confirms the shopper's email matches it. Agent replies no
   longer render twice when history and the first poll race (polls now wait for the history).
 - **Email:** an agent reply to a shopper gone for over a minute tracks a Klaviyo
   `Orby Agent Reply` event (reply text + resume link) when the shop has Klaviyo connected and the

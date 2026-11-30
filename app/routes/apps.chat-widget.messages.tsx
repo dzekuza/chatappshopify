@@ -3,6 +3,7 @@ import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { resolveStorefrontCorsOrigin, withCors } from "../cors.server";
 import { recordLeft, recordSeen } from "../presence.server";
+import { claimResumeToken } from "../conversation-handoff.server";
 
 // Polled by the storefront widget while a chat panel is open so a merchant's
 // admin reply (see app.activity.$conversationId.tsx) shows up for the
@@ -96,30 +97,26 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     conversationId?: unknown;
     event?: unknown;
     email?: unknown;
+    token?: unknown;
   } | null;
   const conversationId =
     typeof body?.conversationId === "string" ? body.conversationId.trim() : "";
 
-  // The "agent replied" email's resume link (?aicw=open&cid=…). The widget
-  // adopts that conversation only when this says the shopper's email is the
-  // one the conversation was started with — so a forwarded link can't bind
-  // someone else's browser to a thread its sender can read. Answers only a
-  // boolean; never says whether the conversation exists.
+  // The "agent replied" email's resume link (?aicw=open&rt=<token>). The
+  // widget sends the token plus the shopper's email; it gets the
+  // conversationId back only if the token is current and the email is the
+  // conversation's own (see claimResumeToken). Answers a bare ok/false and
+  // never says which check failed.
   if (body?.event === "resume") {
-    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-    const conversation =
-      conversationId && email
-        ? await prisma.conversation.findUnique({
-            where: {
-              shop_conversationId: { shop: session.shop, conversationId },
-            },
-            select: { customerEmail: true },
-          })
-        : null;
-    const ok =
-      !!conversation?.customerEmail &&
-      conversation.customerEmail.trim().toLowerCase() === email;
-    return withCors(Response.json({ ok }), corsOrigin);
+    const token = typeof body.token === "string" ? body.token.trim() : "";
+    const email = typeof body.email === "string" ? body.email : "";
+    const claimed = await claimResumeToken(session.shop, token, email).catch(
+      () => null,
+    );
+    return withCors(
+      Response.json(claimed ? { ok: true, conversationId: claimed } : { ok: false }),
+      corsOrigin,
+    );
   }
 
   if (conversationId && body?.event === "left") {

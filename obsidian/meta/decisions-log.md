@@ -181,7 +181,7 @@ sending of its own.
   flag stays in `sessionStorage`, so a returning visitor is not ambushed by an open chat.
 - When a human replies and the shopper is gone (>60 s) and gave an email, track an
   `Orby Agent Reply` event in the shop's own Klaviyo account; the merchant's flow sends the email.
-  It carries a `resume_url` (`?aicw=open&cid=`) that the widget reads to reopen that conversation.
+  It carries a `resume_url` (`?aicw=open&rt=<token>`) that the widget reads to reopen that conversation.
 
 **Consequences.**
 - One extra UPDATE per open chat every ~30 s, on the `connection_limit=1` pool; acceptable, and the
@@ -196,6 +196,13 @@ sending of its own.
   conversation's (`event: "resume"` on the messages route); otherwise it keeps its own conversation.
   Without that check, forwarding your own resume link would let you read what the recipient types
   next (flagged by the background security review, fixed before commit).
+- **Resume link carries a token, not the conversation id** (second security review): random,
+  single-use, 7-day, hash stored (`resumeTokenHash`, migration
+  `20261130130000_add_conversation_resume_token`). The conversation id stays out of URLs, where
+  analytics/logs would capture the key the history endpoint accepts.
+- **Unverified-address emails (acknowledged):** the event only fires on a merchant's own reply, so
+  volume is merchant-driven; the flow note recommends Smart Sending / a per-profile filter, and
+  Klaviyo escapes `{{ event.* }}` values in templates, so `customer_name` can't inject markup.
 - **Known residual risk (open).** The email is unverified, so an attacker can start a chat *with the
   victim's email*, leave, and wait for an agent reply: Klaviyo then emails the victim a genuine link
   to the attacker's conversation, the email check passes, and the attacker (who knows that id) can

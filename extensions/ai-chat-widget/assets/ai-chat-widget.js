@@ -185,32 +185,33 @@
   }
 
   // Resume link from the "agent replied" email (see buildResumeUrl in
-  // conversation-handoff.server.ts): ?aicw=open&cid=<conversationId> adopts
-  // that conversation and opens the panel. The params are stripped from the
-  // address bar right away so a reload or a shared link doesn't reapply them.
-  // The id is an opaque random string; anything else is ignored.
-  var CONVERSATION_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
+  // conversation-handoff.server.ts): ?aicw=open&rt=<token> opens the panel
+  // and, once the server accepts the token with the shopper's email,
+  // switches to that conversation. The params are stripped from the address
+  // bar right away so a reload or a shared link doesn't reapply them. The
+  // token is random base64url; anything else is ignored.
+  var RESUME_TOKEN_PATTERN = /^[A-Za-z0-9_-]{20,64}$/;
 
   function readResumeLink() {
     try {
       var url = new URL(window.location.href);
       if (url.searchParams.get("aicw") !== "open") return null;
-      var cid = url.searchParams.get("cid");
+      var token = url.searchParams.get("rt");
       url.searchParams.delete("aicw");
-      url.searchParams.delete("cid");
+      url.searchParams.delete("rt");
       window.history.replaceState(window.history.state, "", url.toString());
-      return cid && CONVERSATION_ID_PATTERN.test(cid) ? cid : "";
+      return token && RESUME_TOKEN_PATTERN.test(token) ? token : "";
     } catch (err) {
       return null;
     }
   }
 
-  // null = no resume link; "" = link without a usable id (just open the chat).
+  // null = no resume link; "" = link without a usable token (just open the chat).
   // Not adopted yet: a link alone must never bind this browser to a
   // conversation, or anyone could forward their own resume link and read
   // what the recipient types next. claimResumedConversation (below) adopts
   // it only once the server confirms the shopper's email matches it.
-  var resumeConversationId = readResumeLink();
+  var resumeToken = readResumeLink();
 
   function getConversationId() {
     var id = readPersisted("aicw-conversation-id");
@@ -625,17 +626,17 @@
     // started with; adopts the linked conversation only if so. Resolves to
     // whether it was adopted. Any failure keeps the current conversation.
     function claimResumedConversation(email) {
-      if (!resumeConversationId || !messagesEndpoint) {
+      if (!resumeToken || !messagesEndpoint) {
         return Promise.resolve(false);
       }
-      var claimedId = resumeConversationId;
-      resumeConversationId = "";
+      var token = resumeToken;
+      resumeToken = "";
       return fetch(messagesEndpoint, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=UTF-8" },
         body: JSON.stringify({
           event: "resume",
-          conversationId: claimedId,
+          token: token,
           email: email,
         }),
       })
@@ -643,9 +644,11 @@
           return res.ok ? res.json() : null;
         })
         .then(function (data) {
-          if (!data || data.ok !== true) return false;
-          writePersisted("aicw-conversation-id", claimedId);
-          conversationId = claimedId;
+          if (!data || data.ok !== true || typeof data.conversationId !== "string") {
+            return false;
+          }
+          writePersisted("aicw-conversation-id", data.conversationId);
+          conversationId = data.conversationId;
           lastAgentMessageAt = new Date(0).toISOString();
           return true;
         })
@@ -654,7 +657,7 @@
         });
     }
 
-    if (resumeConversationId && contact) {
+    if (resumeToken && contact) {
       historyLoaded = false;
       historyReady = claimResumedConversation(contact.email).then(function () {
         return restoreHistory();
@@ -677,7 +680,7 @@
     // readResumeLink above): open the panel on that conversation. Without
     // stored contact details (another device or browser) the gate shows
     // first; its submit then reloads the thread via restoreHistory.
-    if (resumeConversationId !== null && !root.classList.contains("aicw-open")) {
+    if (resumeToken !== null && !root.classList.contains("aicw-open")) {
       root.classList.add("aicw-open");
       storeOpenState(true);
       if (contact) {
@@ -1390,7 +1393,7 @@
       // Resume link on a device without stored contact: adopt the linked
       // conversation only if the email just entered matches it, then load
       // its thread. Polling waits for that (see historyReady).
-      if (resumeConversationId) {
+      if (resumeToken) {
         historyLoaded = false;
         historyReady = claimResumedConversation(email).then(function (claimed) {
           return claimed ? restoreHistory() : (historyLoaded = true);
