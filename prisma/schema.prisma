@@ -183,6 +183,14 @@ model Conversation {
   workflowQuestionIndex Int?      @default(0)
   workflowAnswers       Json      @default("[]")
   workflowCompletedAt   DateTime?
+  // Shopper presence, written by the widget's 5 s messages poll (throttled
+  // to one write per ~30 s — see apps.chat-widget.messages.tsx) while the
+  // chat panel is open, and by a sendBeacon when the panel closes or the
+  // page goes away (leftAt). presence.server.ts turns the pair into
+  // "Online" / "Left X min ago" for admin and Telegram, and decides whether
+  // an agent reply should also go out by email (Klaviyo).
+  lastSeenAt            DateTime?
+  leftAt                DateTime?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 

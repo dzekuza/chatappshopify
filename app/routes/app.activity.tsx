@@ -11,6 +11,7 @@ import {
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
+import { presenceOf } from "../presence.server";
 import { computeChatStats } from "../lib/chat-stats.server";
 import { MetricsCard, type Metric } from "../components/ui/metrics-card";
 import { ConversationsEmptyState } from "../components/ui/conversations-empty-state";
@@ -78,6 +79,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
           customerName: true,
           needsHuman: true,
           aiPaused: true,
+          lastSeenAt: true,
+          leftAt: true,
         },
       })
     : [];
@@ -89,6 +92,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   );
   const customerNameByConversation = new Map(
     conversationRows.map((r) => [r.conversationId, r.customerName]),
+  );
+  const now = new Date();
+  const onlineSet = new Set(
+    conversationRows
+      .filter((r) => presenceOf(r, now).state === "online")
+      .map((r) => r.conversationId),
   );
 
   const conversations = groups
@@ -102,6 +111,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         lastRole: preview?.role ?? "user",
         needsHuman: needsHumanSet.has(g.conversationId),
         aiPaused: aiPausedSet.has(g.conversationId),
+        online: onlineSet.has(g.conversationId),
         customerName: customerNameByConversation.get(g.conversationId) || "",
       };
     })
@@ -230,6 +240,9 @@ export default function Activity() {
                               ) : null}
                               {c.aiPaused ? (
                                 <s-badge tone="info">AI paused</s-badge>
+                              ) : null}
+                              {c.online ? (
+                                <s-badge tone="success">Online</s-badge>
                               ) : null}
                               <s-text color="subdued">
                                 {formatDate(c.lastActivity)}

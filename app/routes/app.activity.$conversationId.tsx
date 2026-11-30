@@ -12,7 +12,11 @@ import {
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
-import { markHumanTookOver } from "../conversation-handoff.server";
+import {
+  markHumanTookOver,
+  notifyOfflineShopper,
+} from "../conversation-handoff.server";
+import { presenceLabel, presenceOf } from "../presence.server";
 import { TimestampedVideo } from "../components/timestamped-video";
 import { ChatMessageBody } from "../components/chat-message-body";
 import styles from "../styles/activity.module.css";
@@ -85,7 +89,15 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     }),
   ]);
 
-  return { conversationId, conversation, messages };
+  const now = new Date();
+  const presence = conversation
+    ? {
+        online: presenceOf(conversation, now).state === "online",
+        label: presenceLabel(conversation, now),
+      }
+    : null;
+
+  return { conversationId, conversation, messages, presence };
 };
 
 export const action = async ({ request, params }: ActionFunctionArgs) => {
@@ -141,11 +153,15 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   // until the merchant explicitly resumes it above.
   await markHumanTookOver(session.shop, conversationId);
 
+  // Emails the reply (via the shop's Klaviyo flow) when the shopper has
+  // already left the chat — see notifyOfflineShopper.
+  await notifyOfflineShopper(session.shop, conversationId, content);
+
   return Response.json({ ok: true });
 };
 
 export default function ActivityThread() {
-  const { conversationId, conversation, messages } =
+  const { conversationId, conversation, messages, presence } =
     useLoaderData<typeof loader>();
   const navigation = useNavigation();
   const resumeAiFetcher = useFetcher();
@@ -183,6 +199,11 @@ export default function ActivityThread() {
             ) : null}
             {conversation?.customerPhone ? (
               <s-text color="subdued">{conversation.customerPhone}</s-text>
+            ) : null}
+            {presence?.label ? (
+              <s-badge tone={presence.online ? "success" : "neutral"}>
+                {presence.label}
+              </s-badge>
             ) : null}
           </s-stack>
           <s-text color="subdued">{conversationId}</s-text>

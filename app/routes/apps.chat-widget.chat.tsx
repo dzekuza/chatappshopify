@@ -505,6 +505,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         customerEmail: customerEmail || null,
         customerPhone: customerPhone || null,
         proactiveRuleId,
+        lastSeenAt: new Date(),
       },
     });
 

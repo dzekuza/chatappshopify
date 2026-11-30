@@ -158,3 +158,41 @@ architecture decision not taken here. The existing free-plan monthly conversatio
 (`countConversationsThisMonth`/`FREE_PLAN_MONTHLY_CONVERSATIONS`) partially bounds this on free-plan
 shops only; paid plans have unlimited conversations and no such cap. Flagged in [[status]] as an open
 risk, not solved.
+
+---
+
+## ADR-0005 — Shopper presence from the widget poll; offline agent replies go out as a Klaviyo event
+
+- **Status:** Accepted
+- **Date:** 2026-11-30
+
+**Context.** ohubo asked whether the merchant can see that a shopper left the chat, and whether a
+shopper can continue later. Nothing recorded presence, and the widget kept its conversation id and
+contact in `sessionStorage`, so closing the tab lost the thread for good. The app has no email
+sending of its own.
+
+**Decision.**
+- Presence = "has the chat panel open". The existing 5 s messages poll doubles as the heartbeat,
+  writing `Conversation.lastSeenAt` at most every 30 s; a `sendBeacon` on panel close, tab hidden or
+  `pagehide` sets `leftAt` so "left" shows at once. Online = seen within 75 s with no newer `leftAt`
+  (`app/presence.server.ts`). The beacon posts to the messages route's new `action` rather than a
+  new route, so headless embeds (ohubo's `root.tsx`) need no new `data-*` endpoint.
+- Conversation id and contact move to `localStorage` with a 7-day sliding expiry; the open-panel
+  flag stays in `sessionStorage`, so a returning visitor is not ambushed by an open chat.
+- When a human replies and the shopper is gone (>60 s) and gave an email, track an
+  `Orby Agent Reply` event in the shop's own Klaviyo account; the merchant's flow sends the email.
+  It carries a `resume_url` (`?aicw=open&cid=`) that the widget reads to reopen that conversation.
+
+**Consequences.**
+- One extra UPDATE per open chat every ~30 s, on the `connection_limit=1` pool; acceptable, and the
+  write is skipped when nothing changed.
+- No email without Klaviyo; the Telegram confirmation says so. Setup:
+  [[klaviyo-agent-reply-flow]].
+- The event identifies the profile by email only (see ADR-0004). The email is unverified shopper
+  input, so a shopper who typed someone else's address sends that person the merchant's reply; the
+  same exposure the chat-start profile sync already accepts.
+- The resume link carries the conversation id, which is the only key the history endpoint needs.
+  The widget adopts it only after the server confirms the shopper's email matches the
+  conversation's (`event: "resume"` on the messages route); otherwise it keeps its own conversation.
+  Without that check, forwarding your own resume link would let you read what the recipient types
+  next (flagged by the background security review, fixed before commit).

@@ -173,3 +173,82 @@ export function syncKlaviyoProfile(
     })(),
   );
 }
+
+export const AGENT_REPLY_METRIC = "Orby Agent Reply";
+
+type AgentReplyEvent = {
+  email: string;
+  customerName: string;
+  reply: string;
+  agentLabel: string;
+  conversationId: string;
+  resumeUrl: string;
+};
+
+/**
+ * Tracks an "Orby Agent Reply" event on the shopper's Klaviyo profile when a
+ * human agent answered while the shopper had already left the chat (see
+ * notifyOfflineShopper in conversation-handoff.server.ts). The app sends no
+ * email itself: the merchant builds a Klaviyo flow triggered by this metric
+ * (setup documented in the vault, backend/klaviyo-agent-reply-flow.md).
+ *
+ * Identifies the profile by email only, never phone — same reasoning as
+ * createProfile above: the contact details are unverified shopper input, and
+ * a second identifier would let Klaviyo merge this event into a stranger's
+ * profile that happens to share it. Runs in the background; a no-op when the
+ * shop has no Klaviyo key connected.
+ */
+export function trackAgentReply(
+  apiKey: string | null | undefined,
+  event: AgentReplyEvent,
+) {
+  if (!isKlaviyoConfigured(apiKey)) return;
+
+  background(
+    (async () => {
+      const response = await fetch(`${API_BASE}/events/`, {
+        method: "POST",
+        headers: {
+          Authorization: `Klaviyo-API-Key ${apiKey}`,
+          "Content-Type": "application/vnd.api+json",
+          Accept: "application/vnd.api+json",
+          revision: API_REVISION,
+        },
+        body: JSON.stringify({
+          data: {
+            type: "event",
+            attributes: {
+              properties: {
+                reply: event.reply,
+                agent_label: event.agentLabel,
+                customer_name: event.customerName,
+                conversation_id: event.conversationId,
+                resume_url: event.resumeUrl,
+              },
+              metric: {
+                data: {
+                  type: "metric",
+                  attributes: { name: AGENT_REPLY_METRIC },
+                },
+              },
+              profile: {
+                data: {
+                  type: "profile",
+                  attributes: { email: event.email },
+                },
+              },
+            },
+          },
+        }),
+      });
+
+      if (!response.ok) {
+        const errors = await errorSummary(response);
+        console.error(
+          `Klaviyo agent-reply event failed (${response.status}):`,
+          errors.map((e) => ({ code: e.code, title: e.title })),
+        );
+      }
+    })(),
+  );
+}

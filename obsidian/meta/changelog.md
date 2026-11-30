@@ -9,6 +9,23 @@ Chronological log of notable changes to the project. Newest first.
 This is a human-curated log — not a mirror of `git log`. Record *why*, not just
 *what*; the diff already covers *what*.
 
+## 2026-11-30 — Shopper presence, chat resume, and emailing agent replies to shoppers who left
+- ohubo asked whether they can see a shopper left the chat, and whether a shopper can continue
+  later. See ADR-0005 and [[klaviyo-agent-reply-flow]].
+- **Presence:** new `Conversation.lastSeenAt` / `leftAt` (migration
+  `20261130120000_add_conversation_presence`). The widget's messages poll writes `lastSeenAt`
+  (throttled to ~30 s); panel close, tab hidden and `pagehide` send a beacon that sets `leftAt`.
+  Admin conversation page shows "Online" / "Left 5 min ago"; the list shows "Online". The Telegram
+  confirmation after a swipe-reply now says whether the shopper has the chat open or will get it by
+  email (and escapes the customer name, which went into HTML-mode messages unescaped before).
+- **Resume:** `aicw-conversation-id` and `aicw-contact` now live in `localStorage` for 7 days
+  (sliding), with old `sessionStorage` values adopted once. A `?aicw=open&cid=` link reopens a given
+  conversation, but only once the server confirms the shopper's email matches it. Agent replies no
+  longer render twice when history and the first poll race (polls now wait for the history).
+- **Email:** an agent reply to a shopper gone for over a minute tracks a Klaviyo
+  `Orby Agent Reply` event (reply text + resume link) when the shop has Klaviyo connected and the
+  shopper gave an email. The merchant builds the flow once.
+
 ## 2026-11-27 — Product links from the shop's checkout/myshopify host open on the storefront
 - ohubo reported that "Help me choose" ended with "taking you to the product page now" and the page
   never changed. Shopify's `Product.onlineStoreUrl` points at the shop's primary domain, which on

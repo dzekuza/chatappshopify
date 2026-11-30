@@ -1,6 +1,6 @@
 ---
 tags: [meta, status]
-updated: 2026-11-27
+updated: 2026-11-30
 ---
 
 # Current status — chatappshopify
@@ -10,9 +10,18 @@ updated: 2026-11-27
 > it (don't append) whenever the state changes. History belongs in [[session-log]]
 > and [[changelog]], not here.
 
-**Last updated:** 2026-11-27
+**Last updated:** 2026-11-30
 
 ## Current focus
+
+**2026-11-30 — Shopper presence + chat resume built (committed locally, not pushed).**
+Admin and Telegram now show whether a shopper has the chat open ("Online" /
+"Left 5 min ago"); the conversation id and contact persist 7 days in
+`localStorage`; an agent reply to a shopper who left goes out as a Klaviyo
+`Orby Agent Reply` event with a `?aicw=open&cid=` resume link. Needs: push
+(runs migration `20261130120000_add_conversation_presence` on deploy), then
+ohubo builds the Klaviyo flow ([[klaviyo-agent-reply-flow]]) and needs
+`events:write` on its Klaviyo key. Not yet checked against a live store.
 
 Diagnosed the "suggesting a product feels slow" report (seen live on ohubo's
 Buyer's Guide workflow): both chat routes paid 6 fully sequential DB round

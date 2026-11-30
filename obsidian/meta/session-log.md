@@ -19,6 +19,18 @@ Entry format:
 - **Next:** the first thing to do next session
 ```
 
+## 2026-11-30 — Built shopper presence, chat resume and offline agent-reply email
+
+- **Changed:** migration `20261130120000_add_conversation_presence`; new `app/presence.server.ts`;
+  messages route (heartbeat + beacon `action`); `conversation-handoff.server.ts`
+  (`notifyOfflineShopper`, `buildResumeUrl`); `klaviyo.server.ts` (`trackAgentReply`); admin
+  conversation page + list badges; Telegram reply confirmation; widget storage, resume link, beacon.
+  Docs: ADR-0005, [[klaviyo-agent-reply-flow]].
+- **Status:** typecheck + lint pass; widget checked in a browser test page with mocked endpoints
+  (resume link, gate → history, close/pagehide beacon, reload restore, legacy sessionStorage
+  adoption); presence rules unit-checked. Committed locally, not pushed.
+- **Next:** push, check on ohubo.com (admin badge, Telegram note, Klaviyo event), then ohubo builds the flow.
+
 ## 2026-11-27 — Batched per-turn DB reads to fix slow "suggest a product" replies
 
 - **Changed:** `app/routes/apps.chat-widget.chat.tsx` and `app/routes/app.chat-widget.preview.tsx` —

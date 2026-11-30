@@ -125,36 +125,119 @@
   var pendingAttachmentUrl = null;
   var MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
-  function getConversationId() {
+  // The conversation id and the shopper's contact details persist for a week
+  // in localStorage, so a shopper who closes the tab can come back later on
+  // the same device and continue the same thread (restoreHistory reloads it,
+  // and agent replies sent meanwhile come back with it). Each value is
+  // stored as { v, exp }; the expiry slides forward every time it is read,
+  // so an active shopper never loses their chat mid-week. Values written to
+  // sessionStorage by an older widget version are adopted once. Storage can
+  // throw (private browsing, blocked cookies) — then the value lives in
+  // memory for this page only, which is what every caller already tolerated.
+  var PERSIST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+  var memoryStore = {};
+
+  function readPersisted(key) {
     try {
-      var id = window.sessionStorage.getItem("aicw-conversation-id");
-      if (!id) {
-        id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now());
-        window.sessionStorage.setItem("aicw-conversation-id", id);
+      var raw = window.localStorage.getItem(key);
+      if (raw) {
+        var entry = JSON.parse(raw);
+        if (entry && typeof entry.exp === "number" && entry.exp > Date.now()) {
+          writePersisted(key, entry.v);
+          return entry.v;
+        }
+        window.localStorage.removeItem(key);
       }
-      return id;
+      var legacy = window.sessionStorage.getItem(key);
+      if (legacy) {
+        window.sessionStorage.removeItem(key);
+        writePersisted(key, legacy);
+        return legacy;
+      }
+      return null;
     } catch (err) {
-      return String(Date.now());
+      return Object.prototype.hasOwnProperty.call(memoryStore, key)
+        ? memoryStore[key]
+        : null;
     }
   }
 
-  var conversationId = getConversationId();
-
-  function getStoredContact() {
+  function writePersisted(key, value) {
+    memoryStore[key] = value;
     try {
-      var raw = window.sessionStorage.getItem("aicw-contact");
-      return raw ? JSON.parse(raw) : null;
+      window.localStorage.setItem(
+        key,
+        JSON.stringify({ v: value, exp: Date.now() + PERSIST_TTL_MS }),
+      );
+    } catch (err) {
+      // localStorage unavailable (e.g. private browsing) — memory only.
+    }
+  }
+
+  function removePersisted(key) {
+    delete memoryStore[key];
+    try {
+      window.localStorage.removeItem(key);
+      window.sessionStorage.removeItem(key);
+    } catch (err) {
+      // Storage unavailable — nothing persisted to remove.
+    }
+  }
+
+  // Resume link from the "agent replied" email (see buildResumeUrl in
+  // conversation-handoff.server.ts): ?aicw=open&cid=<conversationId> adopts
+  // that conversation and opens the panel. The params are stripped from the
+  // address bar right away so a reload or a shared link doesn't reapply them.
+  // The id is an opaque random string; anything else is ignored.
+  var CONVERSATION_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
+
+  function readResumeLink() {
+    try {
+      var url = new URL(window.location.href);
+      if (url.searchParams.get("aicw") !== "open") return null;
+      var cid = url.searchParams.get("cid");
+      url.searchParams.delete("aicw");
+      url.searchParams.delete("cid");
+      window.history.replaceState(window.history.state, "", url.toString());
+      return cid && CONVERSATION_ID_PATTERN.test(cid) ? cid : "";
     } catch (err) {
       return null;
     }
   }
 
-  function storeContact(value) {
-    try {
-      window.sessionStorage.setItem("aicw-contact", JSON.stringify(value));
-    } catch (err) {
-      // sessionStorage unavailable (e.g. private browsing) — ignore.
+  // null = no resume link; "" = link without a usable id (just open the chat).
+  // Not adopted yet: a link alone must never bind this browser to a
+  // conversation, or anyone could forward their own resume link and read
+  // what the recipient types next. claimResumedConversation (below) adopts
+  // it only once the server confirms the shopper's email matches it.
+  var resumeConversationId = readResumeLink();
+
+  function getConversationId() {
+    var id = readPersisted("aicw-conversation-id");
+    if (!id) {
+      id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now());
+      writePersisted("aicw-conversation-id", id);
     }
+    return id;
+  }
+
+  var conversationId = getConversationId();
+
+  function getStoredContact() {
+    var value = readPersisted("aicw-contact");
+    if (!value) return null;
+    if (typeof value === "string") {
+      try {
+        return JSON.parse(value);
+      } catch (err) {
+        return null;
+      }
+    }
+    return value;
+  }
+
+  function storeContact(value) {
+    writePersisted("aicw-contact", value);
   }
 
   var contact = getStoredContact();
@@ -494,13 +577,23 @@
     updateEmptyState();
     fetchFeaturedProducts();
 
-    // A page reload keeps the same conversationId (sessionStorage) and the
+    // A page reload keeps the same conversationId (localStorage) and the
     // backend already has every message, but the rendered chat + in-memory
     // `history` used for AI context were never persisted client-side — so
     // without this, reloading mid-chat silently looked like it started over.
+    // Agent replies arrive two ways: restoreHistory (everything so far) and
+    // the poll (anything newer than lastAgentMessageAt). Until the history
+    // has loaded, lastAgentMessageAt is still the epoch, so a poll would
+    // return every agent reply and the history would render them again —
+    // seen on the resume-link and reopen paths, which start both at once.
+    // Polls wait for historyReady instead.
+    var historyLoaded = true;
+    var historyReady = Promise.resolve();
+
     function restoreHistory() {
-      if (!historyEndpoint || !contact) return;
-      fetch(
+      if (!historyEndpoint || !contact) return historyReady;
+      historyLoaded = false;
+      historyReady = fetch(
         historyEndpoint +
           "?conversationId=" +
           encodeURIComponent(conversationId),
@@ -521,10 +614,54 @@
             }
           });
         })
-        .catch(function () {});
+        .catch(function () {})
+        .then(function () {
+          historyLoaded = true;
+        });
+      return historyReady;
     }
 
-    restoreHistory();
+    // Asks the backend whether `email` is the one this conversation was
+    // started with; adopts the linked conversation only if so. Resolves to
+    // whether it was adopted. Any failure keeps the current conversation.
+    function claimResumedConversation(email) {
+      if (!resumeConversationId || !messagesEndpoint) {
+        return Promise.resolve(false);
+      }
+      var claimedId = resumeConversationId;
+      resumeConversationId = "";
+      return fetch(messagesEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify({
+          event: "resume",
+          conversationId: claimedId,
+          email: email,
+        }),
+      })
+        .then(function (res) {
+          return res.ok ? res.json() : null;
+        })
+        .then(function (data) {
+          if (!data || data.ok !== true) return false;
+          writePersisted("aicw-conversation-id", claimedId);
+          conversationId = claimedId;
+          lastAgentMessageAt = new Date(0).toISOString();
+          return true;
+        })
+        .catch(function () {
+          return false;
+        });
+    }
+
+    if (resumeConversationId && contact) {
+      historyLoaded = false;
+      historyReady = claimResumedConversation(contact.email).then(function () {
+        return restoreHistory();
+      });
+    } else {
+      restoreHistory();
+    }
 
     // Reopen the panel after a same-tab navigation the assistant triggered
     // (see extracted.navigateTarget below) — sessionStorage survives a full
@@ -534,6 +671,21 @@
       root.classList.add("aicw-open");
       input.focus();
       startAgentPolling();
+    }
+
+    // Arrived from the "agent replied" email's resume link (see
+    // readResumeLink above): open the panel on that conversation. Without
+    // stored contact details (another device or browser) the gate shows
+    // first; its submit then reloads the thread via restoreHistory.
+    if (resumeConversationId !== null && !root.classList.contains("aicw-open")) {
+      root.classList.add("aicw-open");
+      storeOpenState(true);
+      if (contact) {
+        input.focus();
+        startAgentPolling();
+      } else {
+        gateName.focus();
+      }
     }
 
     // ---- Proactive messages ------------------------------------------
@@ -876,7 +1028,7 @@
     }
 
     function pollForAgentReplies() {
-      if (!messagesEndpoint || !contact) return;
+      if (!messagesEndpoint || !contact || !historyLoaded) return;
       fetch(
         messagesEndpoint +
           "?conversationId=" +
@@ -914,7 +1066,7 @@
 
     function startAgentPolling() {
       if (agentPollTimer) return;
-      pollForAgentReplies();
+      historyReady.then(pollForAgentReplies);
       agentPollTimer = window.setInterval(
         pollForAgentReplies,
         AGENT_POLL_INTERVAL_MS,
@@ -926,6 +1078,48 @@
       window.clearInterval(agentPollTimer);
       agentPollTimer = null;
     }
+
+    // Tells the backend the shopper left the chat (panel closed, tab hidden
+    // or page unloading), so the merchant sees "Left just now" instead of
+    // waiting for the poll heartbeat to go stale — see presence.server.ts.
+    // Only while the chat is actually open: the heartbeat (the poll) only
+    // runs then too. sendBeacon survives page unload; the text/plain Blob
+    // keeps it a CORS "simple" request on a headless storefront. The next
+    // poll clears it again when the shopper comes back.
+    function sendLeftBeacon() {
+      if (!messagesEndpoint || !contact || !agentPollTimer) return;
+      var payload = JSON.stringify({
+        conversationId: conversationId,
+        event: "left",
+      });
+      try {
+        var blob = new Blob([payload], { type: "text/plain;charset=UTF-8" });
+        if (navigator.sendBeacon && navigator.sendBeacon(messagesEndpoint, blob)) {
+          return;
+        }
+      } catch (err) {
+        // Fall through to fetch.
+      }
+      try {
+        fetch(messagesEndpoint, {
+          method: "POST",
+          body: payload,
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          keepalive: true,
+        }).catch(function () {});
+      } catch (err) {
+        // Best effort only.
+      }
+    }
+
+    window.addEventListener("pagehide", sendLeftBeacon);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") {
+        sendLeftBeacon();
+      } else if (agentPollTimer) {
+        pollForAgentReplies();
+      }
+    });
 
     function showAttachmentError(message) {
       attachmentErrorEl.textContent = message;
@@ -1016,11 +1210,7 @@
       clearPendingAttachment();
       renderHandoffStatus("none");
       lastAgentMessageAt = new Date(0).toISOString();
-      try {
-        window.sessionStorage.removeItem("aicw-conversation-id");
-      } catch (err) {
-        // sessionStorage unavailable (e.g. private browsing) — ignore.
-      }
+      removePersisted("aicw-conversation-id");
       conversationId = getConversationId();
     });
 
@@ -1068,6 +1258,7 @@
       var isOpen = root.classList.contains("aicw-open");
       storeOpenState(isOpen);
       if (!isOpen) {
+        sendLeftBeacon();
         stopAgentPolling();
         return;
       }
@@ -1082,6 +1273,7 @@
     closeBtn.addEventListener("click", function () {
       root.classList.remove("aicw-open");
       storeOpenState(false);
+      sendLeftBeacon();
       stopAgentPolling();
     });
 
@@ -1195,6 +1387,15 @@
       storeContact(contact);
       panelEl.classList.remove("aicw-show-gate");
       input.focus();
+      // Resume link on a device without stored contact: adopt the linked
+      // conversation only if the email just entered matches it, then load
+      // its thread. Polling waits for that (see historyReady).
+      if (resumeConversationId) {
+        historyLoaded = false;
+        historyReady = claimResumedConversation(email).then(function (claimed) {
+          return claimed ? restoreHistory() : (historyLoaded = true);
+        });
+      }
       startAgentPolling();
     });
 
@@ -1515,7 +1716,8 @@
     // Navigates the shopper to a product page the assistant picked out.
     // Runs after a short delay so they have a moment to read the assistant's
     // confirmation line first. The open flag + conversationId + contact are
-    // all already in sessionStorage, so the reloaded page's widget reopens
+    // already persisted (open flag in sessionStorage, conversationId + contact
+    // in localStorage), so the reloaded page's widget reopens
     // with this same conversation (see getStoredOpenState()/restoreHistory
     // above).
     var NAVIGATE_DELAY_MS = 900;

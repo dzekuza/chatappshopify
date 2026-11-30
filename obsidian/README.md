@@ -40,6 +40,7 @@ and AI agents (Claude Code, Cursor).
 - [[backend/README|Backend overview]]
 - [[api-architecture]] — route-handler / server-action convention & secret handling
 - [[database]] — schema, RLS, migrations
+- [[klaviyo-agent-reply-flow]] — shopper presence, resume link, and the Klaviyo flow that emails agent replies
 
 ### 04 — Workflows
 - [[new-feature]] — playbook for implementing a feature
