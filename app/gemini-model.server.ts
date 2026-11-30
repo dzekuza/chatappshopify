@@ -42,6 +42,16 @@ const RETIRED_MODEL_REPLACEMENTS: Record<string, string> = {
 
 export { FREE_TIER_DEFAULT_MODEL };
 
+// The model a chat step switches to when the shop's own model errors or
+// stalls (see gemini-fallback.server.ts). A lite model, because lite models
+// sit in a separate capacity pool and kept answering in under a second while
+// gemini-3.6-flash was overloaded.
+export function fallbackGeminiModel(primaryModel: string) {
+  return primaryModel === FREE_TIER_DEFAULT_MODEL
+    ? "gemini-3.1-flash-lite"
+    : FREE_TIER_DEFAULT_MODEL;
+}
+
 export function resolveGeminiModel(
   requestedModel: string,
   hasOwnApiKey: boolean,

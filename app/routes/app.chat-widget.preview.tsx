@@ -11,8 +11,10 @@ import {
 import { textStreamWithProductCards } from "../product-card-stream.server";
 import {
   FREE_TIER_DEFAULT_MODEL,
+  fallbackGeminiModel,
   resolveGeminiModel,
 } from "../gemini-model.server";
+import { withModelFallback } from "../gemini-fallback.server";
 import {
   AI_UNAVAILABLE_MESSAGE,
   recordAiFailure,
@@ -356,7 +358,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   let lastProductResults: unknown[] | null = null;
 
   const result = streamText({
-    model: google(geminiModel),
+    model: withModelFallback(
+      google(geminiModel),
+      google(fallbackGeminiModel(geminiModel)),
+    ),
+    // See apps.chat-widget.chat.tsx — same stall cap as the storefront route.
+    timeout: { chunkMs: 30_000, totalMs: 120_000 },
     system: [
       merchantPersonaPrompt(systemPrompt),
       storeContextPrompt(storeAudit?.storeContext),

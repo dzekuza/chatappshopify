@@ -14,6 +14,22 @@ updated: 2026-11-30
 
 ## Current focus
 
+**2026-11-30 — Gemini fallback for slow/overloaded models (uncommitted).**
+ohubo's chat took 2 m 44 s to answer "Hello" and never answered "Labas" (Vercel
+killed it at 300 s). Cause: Google-side overload of `gemini-3.6-flash` (503
+"high demand" or no tokens for minutes) and no timeout on our call. New
+`app/gemini-fallback.server.ts` (`withModelFallback`) re-runs a step on
+`fallbackGeminiModel()` (gemini-3.5-flash-lite) if the chosen model errors or
+shows no output in 10 s, then skips the overloaded model for 2 min; both chat
+routes also cap a stalled reply (`timeout: { chunkMs: 30s, totalMs: 120s }`).
+Tested against ohubo's real key: 12 s, then 0.6 s and 2.3 s. **Not committed
+or pushed.** Separately: the shared `GEMINI_API_KEY` in local `.env` returns
+403 "billing account has an outstanding balance" — if prod uses the same key,
+every shop without its own key gets no AI replies. Needs payment in Google AI
+Studio; not verified against prod's env.
+
+**2026-11-30 — Presence + resume deployed.** e3ef508 (with 41f0f65, a82506c) pushed; Vercel build applied `20261130120000_add_conversation_presence` and `20261130130000_add_conversation_resume_token`; theme extension released as `orby-ai-chat-widget-89`. Not yet tested on a live store. Merchant must build the Klaviyo flow (`backend/klaviyo-agent-reply-flow.md`) and the Klaviyo key needs `events:write`. Open risk (ADR-0005): resume link can be abused via a chat started with someone else's email; fix = new conversation id on claim, not built.
+
 **2026-11-30 — Shopper presence + chat resume built (committed locally, not pushed).**
 Admin and Telegram now show whether a shopper has the chat open ("Online" /
 "Left 5 min ago"); the conversation id and contact persist 7 days in
@@ -24,16 +40,8 @@ Admin and Telegram now show whether a shopper has the chat open ("Online" /
 ohubo builds the Klaviyo flow ([[klaviyo-agent-reply-flow]]) and needs
 `events:write` on its Klaviyo key. Not yet checked against a live store.
 
-Diagnosed the "suggesting a product feels slow" report (seen live on ohubo's
-Buyer's Guide workflow): both chat routes paid 6 fully sequential DB round
-trips before the Gemini call even started, because `DATABASE_URL` is pinned
-to `connection_limit=1` (db.server.ts — intentional, shared Supabase
-pooler). Batched them into one `prisma.$transaction([...])` in both
-`apps.chat-widget.chat.tsx` and `app.chat-widget.preview.tsx`. Typecheck
-clean; **uncommitted, not pushed, not yet verified against a live chat.**
-Product links/navigation re-homed onto the storefront the shopper is on
-(ohubo: `checkout.ohubo.com/products/x` → `ohubo.com/products/x`) is also
-still committed locally, not pushed — a push to `main` deploys both.
+The DB-read batching (635c235) and storefront-origin product links are
+pushed and live.
 
 ## Done recently
 

@@ -19,6 +19,25 @@ Entry format:
 - **Next:** the first thing to do next session
 ```
 
+## 2026-11-30 — Fallback model when Gemini is overloaded (ohubo 3-min replies)
+
+- **Changed:** new `app/gemini-fallback.server.ts` (`withModelFallback`: 10 s first-output timeout,
+  falls back to `fallbackGeminiModel()` from `gemini-model.server.ts`, 2-min cooldown on 5xx/timeouts);
+  wired into `apps.chat-widget.chat.tsx` and `app.chat-widget.preview.tsx`, plus
+  `timeout: { chunkMs: 30_000, totalMs: 120_000 }` on both `streamText` calls.
+- **Why:** Vercel logs showed the 14:08 UTC chat POST killed at 300 s and the 14:09 one finishing at
+  14:12; direct tests showed `gemini-3.6-flash` hanging 120 s+ or 503 "high demand" on ohubo's key, while
+  `gemini-3.5-flash-lite` answered in <1 s.
+- **Status:** typecheck + lint clean; tested with ohubo's real key (12 s, then 0.6 s / 2.3 s). Not committed.
+  Also found the shared `GEMINI_API_KEY` in local `.env` gets 403 "outstanding balance".
+- **Next:** commit + push; pay the Google AI Studio balance (and confirm prod uses that key).
+
+## 2026-11-30 — Presence + resume pushed and deployed
+
+- **Changed:** pushed 41f0f65, a82506c, e3ef508 to origin/main.
+- **Status:** Vercel prod build applied both migrations; Shopify CI released `orby-ai-chat-widget-89`. Live store and Klaviyo email untested.
+- **Next:** test on ohubo (Online badge, resume on same device, offline reply email); merchant creates Klaviyo flow; decide on the new-id-on-claim fix.
+
 ## 2026-11-30 — Built shopper presence, chat resume and offline agent-reply email
 
 - **Changed:** migration `20261130120000_add_conversation_presence`; new `app/presence.server.ts`;

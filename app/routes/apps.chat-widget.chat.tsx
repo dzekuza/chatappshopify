@@ -42,7 +42,11 @@ import {
   type WorkflowAnswer,
   type WorkflowQuestion,
 } from "../workflows";
-import { resolveGeminiModel } from "../gemini-model.server";
+import {
+  fallbackGeminiModel,
+  resolveGeminiModel,
+} from "../gemini-model.server";
+import { withModelFallback } from "../gemini-fallback.server";
 import {
   AI_UNAVAILABLE_MESSAGE,
   recordAiFailure,
@@ -830,7 +834,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   let handoffRequested = false;
 
   const result = streamText({
-    model: google(geminiModel),
+    model: withModelFallback(
+      google(geminiModel),
+      google(fallbackGeminiModel(geminiModel)),
+    ),
+    // Upper bound on a reply that has started but then stalls, so a hung
+    // Gemini stream ends in the "assistant unavailable" message instead of
+    // running until Vercel kills the function at 300 s. The no-output-yet
+    // case is handled faster by withModelFallback.
+    timeout: { chunkMs: 30_000, totalMs: 120_000 },
     system: [
       merchantPersonaPrompt(settings.systemPrompt),
       storeContextPrompt(storeAudit?.storeContext),
