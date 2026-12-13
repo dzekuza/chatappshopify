@@ -14,6 +14,13 @@ updated: 2026-12-13
 
 ## Current focus
 
+**2026-12-13 — Thinking steps, persistent product cards, 14px text (uncommitted).**
+Unknown until live: whether Shopify's app proxy passes the steps through as
+they happen or holds them until the end (then only the timer shows).
+Typecheck, lint and build pass; not tried on a live store. Next: commit and
+push, then ask for a recommendation on ohubo.com and check the card shows and
+stays after the product page opens.
+
 **2026-12-13 — ohubo widget fixes (pushed).** Web app deployed by push; the Shopify app version (theme extension) failed in CI: it needs `[network_access] allowed_sources`. Chat survives the storefront's
 re-render, links follow the shopper's domain, no card-only replies (see [[changelog]]). Next: run the model chooser on ohubo.com. Older items below.
 

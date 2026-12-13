@@ -43,6 +43,8 @@ import { matchKnowledgeEntry } from "../knowledge-query-matcher.server";
 import {
   plainTextResponse,
   textStreamWithProductCardsAndNavigation,
+  productHandlesIn,
+  createStatusChannel,
   type NavigateTarget,
 } from "../product-card-stream.server";
 import {
@@ -858,6 +860,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // messages.tsx poll — see the sentinel appended to the response stream
   // below.
   let handoffRequested = false;
+  // Tells the widget what the tools are doing, shown while the shopper waits.
+  const status = createStatusChannel(body?.status === true);
 
   const model = withModelFallback(
     google(geminiModel),
@@ -928,6 +932,128 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }
   };
 
+  const fetchProducts = async (
+    query: string,
+    first: number,
+  ): Promise<Record<string, unknown>[]> => {
+    const response = await admin.graphql(
+      `#graphql
+        query SearchProducts($query: String!, $first: Int!, $sortKey: ProductSortKeys!, $reverse: Boolean!) {
+          products(first: $first, query: $query, sortKey: $sortKey, reverse: $reverse) {
+            nodes {
+              title
+              handle
+              onlineStoreUrl
+              priceRangeV2 {
+                minVariantPrice {
+                  amount
+                  currencyCode
+                }
+              }
+              featuredImage {
+                url
+              }
+              totalInventory
+              productType
+              description
+              variants(first: 25) {
+                nodes {
+                  title
+                  availableForSale
+                  selectedOptions {
+                    name
+                    value
+                  }
+                }
+              }
+              collections(first: 20) {
+                nodes {
+                  id
+                }
+              }
+            }
+          }
+        }`,
+      {
+        variables: {
+          query,
+          first,
+          // Unset, `products` defaults to sorting by internal id — a fixed
+          // order with no relation to the conversation, which made every
+          // generic "what do you sell" browse return the exact same first few
+          // SKUs every time. Newest-first at least varies as the catalog
+          // changes and biases toward what the merchant is actively selling.
+          sortKey: "UPDATED_AT",
+          reverse: true,
+        },
+      },
+    );
+    const json = await response.json();
+    return json?.data?.products?.nodes ?? [];
+  };
+
+  // onlineStoreUrl is null whenever a product isn't published to the
+  // classic "Online Store" sales channel specifically — which
+  // several real stores' catalogs never populate even for products
+  // the theme itself renders fine — so it can't be trusted alone.
+  // /products/<handle> is the same relative-path fallback
+  // fetchFeaturedProducts() already relies on client-side, and
+  // resolves correctly since the widget only ever runs embedded on
+  // the storefront it's searching. See buildProductUrl for the
+  // headless-storefront override.
+  const toProductCard = (p: Record<string, unknown>) => ({
+    title: p.title,
+    handle: p.handle,
+    url: buildProductUrl(p, catalogSync, shopperOrigin),
+    price: (p.priceRangeV2 as { minVariantPrice?: unknown } | undefined)
+      ?.minVariantPrice,
+    image: (p.featuredImage as { url?: unknown } | undefined)?.url,
+    inStock: ((p.totalInventory as number) ?? 0) > 0,
+    productType: p.productType || null,
+    description: p.description
+      ? String(p.description).slice(0, MAX_PRODUCT_DESCRIPTION_CHARS)
+      : null,
+    // Variant-level availability, so the assistant can say "size M is
+    // sold out but L and XL are in" instead of only knowing whether
+    // the product as a whole has any stock at all. Omitted for
+    // single-variant products, where it's just noise in the prompt.
+    variants: summarizeVariants(p.variants),
+  });
+
+  // The model sometimes recommends a product from the catalogue overview or an
+  // earlier turn without searching again, which would leave the reply with no
+  // card. So any product the reply links to (or opens) is looked up here.
+  const productCardsFor = async (fullText: string) => {
+    const found = (lastProductResults ?? []) as { handle?: unknown }[];
+    const known = new Set(found.map((p) => p.handle));
+    const missing = productHandlesIn(`${fullText} ${navigateTarget?.url ?? ""}`)
+      .filter((handle) => !known.has(handle))
+      .slice(0, 3);
+    if (missing.length === 0) return lastProductResults;
+
+    try {
+      const nodes = await fetchProducts(
+        `status:active AND (${missing.map((h) => `handle:${h}`).join(" OR ")})`,
+        25,
+      );
+      const extra = nodes
+        .filter((p) => missing.includes(String(p.handle)))
+        .filter(
+          (p) =>
+            allowedCollectionGids.size === 0 ||
+            (
+              (p.collections as { nodes?: { id: string }[] } | undefined)
+                ?.nodes ?? []
+            ).some((c) => allowedCollectionGids.has(c.id)),
+        )
+        .map(toProductCard);
+      return extra.length > 0 ? [...extra, ...found] : lastProductResults;
+    } catch {
+      // A card is an extra; a failed lookup must not break the reply.
+      return lastProductResults;
+    }
+  };
+
   const result = streamText({
     model,
     timeout,
@@ -956,6 +1082,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         }),
         execute: async ({ query }) => {
           const keyword = query?.trim();
+          const step = {
+            id: "search",
+            label: keyword
+              ? `Searching products for “${keyword}”`
+              : "Browsing products",
+          };
+          status.emit(step);
           // See buildProductQuery/collectionGidSet above: keyword +
           // collection scope can't both go in the query string at once, so
           // that combination fetches a wider candidate pool by keyword
@@ -973,66 +1106,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           const queryHasCollectionGroup =
             !usesCodeSideCollectionFilter && Boolean(collectionFilter);
 
-          const response = await admin.graphql(
-            `#graphql
-              query SearchProducts($query: String!, $first: Int!, $sortKey: ProductSortKeys!, $reverse: Boolean!) {
-                products(first: $first, query: $query, sortKey: $sortKey, reverse: $reverse) {
-                  nodes {
-                    title
-                    handle
-                    onlineStoreUrl
-                    priceRangeV2 {
-                      minVariantPrice {
-                        amount
-                        currencyCode
-                      }
-                    }
-                    featuredImage {
-                      url
-                    }
-                    totalInventory
-                    productType
-                    description
-                    variants(first: 25) {
-                      nodes {
-                        title
-                        availableForSale
-                        selectedOptions {
-                          name
-                          value
-                        }
-                      }
-                    }
-                    collections(first: 20) {
-                      nodes {
-                        id
-                      }
-                    }
-                  }
-                }
-              }`,
-            {
-              variables: {
-                query: usesCodeSideCollectionFilter
-                  ? keyword!
-                  : buildProductQuery(keyword, collectionFilter),
-                first:
-                  usesCodeSideCollectionFilter || queryHasCollectionGroup
-                    ? 25
-                    : 5,
-                // Unset, `products` defaults to sorting by internal id — a
-                // fixed order with no relation to the conversation, which
-                // made every generic "what do you sell" browse return the
-                // exact same first few SKUs every time. Newest-first at
-                // least varies as the catalog changes and biases toward
-                // what the merchant is actively selling.
-                sortKey: "UPDATED_AT",
-                reverse: true,
-              },
-            },
+          let products = await fetchProducts(
+            usesCodeSideCollectionFilter
+              ? keyword!
+              : buildProductQuery(keyword, collectionFilter),
+            usesCodeSideCollectionFilter || queryHasCollectionGroup ? 25 : 5,
           );
-          const json = await response.json();
-          let products = json?.data?.products?.nodes ?? [];
 
           if (usesCodeSideCollectionFilter) {
             products = products.filter((p: Record<string, unknown>) =>
@@ -1051,38 +1130,17 @@ export const action = async ({ request }: ActionFunctionArgs) => {
             return true;
           });
 
-          // onlineStoreUrl is null whenever a product isn't published to the
-          // classic "Online Store" sales channel specifically — which
-          // several real stores' catalogs never populate even for products
-          // the theme itself renders fine — so it can't be trusted alone.
-          // /products/<handle> is the same relative-path fallback
-          // fetchFeaturedProducts() already relies on client-side, and
-          // resolves correctly since the widget only ever runs embedded on
-          // the storefront it's searching. See buildProductUrl for the
-          // headless-storefront override.
-          const mapped = products
-            .slice(0, 5)
-            .map((p: Record<string, unknown>) => ({
-              title: p.title,
-              handle: p.handle,
-              url: buildProductUrl(p, catalogSync, shopperOrigin),
-              price: (
-                p.priceRangeV2 as { minVariantPrice?: unknown } | undefined
-              )?.minVariantPrice,
-              image: (p.featuredImage as { url?: unknown } | undefined)?.url,
-              inStock: ((p.totalInventory as number) ?? 0) > 0,
-              productType: p.productType || null,
-              description: p.description
-                ? String(p.description).slice(0, MAX_PRODUCT_DESCRIPTION_CHARS)
-                : null,
-              // Variant-level availability, so the assistant can say "size M is
-              // sold out but L and XL are in" instead of only knowing whether
-              // the product as a whole has any stock at all. Omitted for
-              // single-variant products, where it's just noise in the prompt.
-              variants: summarizeVariants(p.variants),
-            }));
+          const mapped = products.slice(0, 5).map(toProductCard);
 
           lastProductResults = mapped.length > 0 ? mapped : null;
+          status.emit({
+            ...step,
+            detail: `${mapped.length} ${mapped.length === 1 ? "result" : "results"}`,
+            images: mapped
+              .map((product) => product.image)
+              .filter((image): image is string => typeof image === "string")
+              .slice(0, 5),
+          });
 
           return { products: mapped };
         },
@@ -1098,6 +1156,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
             ),
         }),
         execute: async ({ orderNumber }) => {
+          status.emit({ id: "order", label: "Checking your order" });
           const name = normalizeOrderNumber(orderNumber);
           if (!name) {
             return { found: false, reason: "invalid_order_number" };
@@ -1196,6 +1255,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           "Get this shopper's past orders (product titles they've bought before) to personalize a recommendation. Only works if they gave an email when starting the chat.",
         inputSchema: z.object({}),
         execute: async () => {
+          status.emit({ id: "history", label: "Looking at your past orders" });
           const email = conversationContact?.customerEmail;
           if (!email) {
             return { available: false, reason: "no_email_on_file" };
@@ -1243,6 +1303,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         }),
         execute: async ({ reason }) => {
           handoffRequested = true;
+          status.emit({ id: "handoff", label: "Contacting the team" });
 
           await prisma.conversation.update({
             where: {
@@ -1280,6 +1341,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
             return { navigated: false, reason: "missing_url" };
           }
           navigateTarget = { url, title: title ?? null };
+          status.emit({
+            id: "navigate",
+            label: title ? `Opening ${title}` : "Opening the product page",
+          });
           return { navigated: true };
         },
       }),
@@ -1305,7 +1370,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   return textStreamWithProductCardsAndNavigation(
     { textStream },
-    () => lastProductResults,
+    productCardsFor,
     () => navigateTarget,
     { "X-Conversation-Id": conversationId, ...corsHeaders(corsOrigin) },
     async (error) => {
@@ -1313,5 +1378,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       return AI_UNAVAILABLE_MESSAGE;
     },
     () => handoffRequested,
+    status,
   );
 };

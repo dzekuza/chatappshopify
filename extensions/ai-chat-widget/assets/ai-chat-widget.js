@@ -608,9 +608,13 @@
         })
         .then(function (data) {
           var incoming = (data && data.messages) || [];
+          var savedCards = readSavedCards();
           incoming.forEach(function (m) {
             if (m.role === "user" || m.role === "assistant") {
               appendMessage(m.role, m.content);
+              if (m.role === "assistant") {
+                restoreCards(savedCards, m.content);
+              }
               history.push({ role: m.role, content: m.content });
             } else if (m.role === "agent") {
               appendMessage("agent", m.content);
@@ -624,6 +628,47 @@
           historyLoaded = true;
         });
       return historyReady;
+    }
+
+    // The server stores only a reply's text, so its product cards are kept
+    // here. Without this they vanish as soon as the assistant opens a product
+    // page (or the shopper reloads) and the history is rendered again.
+    function readSavedCards() {
+      var saved = readPersisted("aicw-product-cards");
+      return saved && saved.id === conversationId ? saved.list.slice() : [];
+    }
+
+    function saveCards(text, products) {
+      var list = readSavedCards();
+      list.push({ text: text.trim(), products: products });
+      writePersisted("aicw-product-cards", {
+        id: conversationId,
+        list: list.slice(-10),
+      });
+    }
+
+    // The stored message can be just the tail of what was streamed (the text
+    // written after the last tool call), hence the suffix match.
+    function restoreCards(savedCards, content) {
+      var text = String(content || "").trim();
+      if (!text) return;
+      for (var i = 0; i < savedCards.length; i++) {
+        if (savedCards[i].text.slice(-text.length) === text) {
+          appendProductCards(savedCards.splice(i, 1)[0].products);
+          return;
+        }
+      }
+    }
+
+    // A sibling of the message bubble, not a child of it — so it can span the
+    // full width of .aicw-messages instead of being capped by the bubble's
+    // 85% max-width and padding.
+    function appendProductCards(products) {
+      var productsEl = document.createElement("div");
+      productsEl.className = "aicw-product-message";
+      renderProductCards(productsEl, products);
+      messagesEl.appendChild(productsEl);
+      if (isFollowing) scrollToBottom(false);
     }
 
     // Asks the backend whether `email` is the one this conversation was
@@ -1967,17 +2012,103 @@
         .catch(function () {});
     }
 
+    var STEP_ICON =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">' +
+      '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>';
+    var SPARKLE_ICON =
+      '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+      '<path d="M13 3l2.2 6.8L22 12l-6.8 2.2L13 21l-2.2-6.8L4 12l6.8-2.2z"/></svg>';
+
+    function createSpan(className, text) {
+      var span = document.createElement("span");
+      span.className = className;
+      span.textContent = text;
+      return span;
+    }
+
+    // What the shopper sees until the reply's first words: the steps the
+    // server reports (see createStatusChannel) and a running timer. The reply
+    // replaces it, which also stops the timer.
     function renderTypingIndicator(el) {
       el.innerHTML = "";
-      var wrap = document.createElement("span");
-      wrap.className = "aicw-typing";
-      wrap.setAttribute("aria-label", "Assistant is typing");
-      for (var i = 0; i < 3; i++) {
-        var dot = document.createElement("span");
-        dot.className = "aicw-typing-dot";
-        wrap.appendChild(dot);
-      }
+      var wrap = document.createElement("div");
+      wrap.className = "aicw-thinking";
+      wrap.setAttribute("role", "status");
+
+      var steps = document.createElement("ul");
+      steps.className = "aicw-steps";
+      wrap.appendChild(steps);
+
+      var working = document.createElement("div");
+      working.className = "aicw-working";
+      working.innerHTML = SPARKLE_ICON;
+      working.appendChild(createSpan("aicw-working-label", "Working"));
+      var time = createSpan("aicw-working-time", "0.0s");
+      time.setAttribute("aria-hidden", "true");
+      working.appendChild(time);
+      wrap.appendChild(working);
       el.appendChild(wrap);
+
+      var startedAt = Date.now();
+      var timer = window.setInterval(function () {
+        if (!wrap.isConnected) {
+          window.clearInterval(timer);
+          return;
+        }
+        time.textContent = ((Date.now() - startedAt) / 1000).toFixed(1) + "s";
+      }, 100);
+    }
+
+    // A step sent again under the same id (the search, once it has results)
+    // updates the row it already has.
+    function renderStatusStep(el, step) {
+      var list = el.querySelector(".aicw-steps");
+      if (!list || !step || !step.id) return;
+      var row = list.querySelector('[data-step="' + step.id + '"]');
+      if (!row) {
+        row = document.createElement("li");
+        row.className = "aicw-step";
+        row.setAttribute("data-step", step.id);
+        list.appendChild(row);
+      }
+      row.innerHTML = STEP_ICON;
+      row.appendChild(createSpan("aicw-step-label", step.label || ""));
+      if (step.detail) {
+        row.appendChild(createSpan("aicw-step-detail", step.detail));
+      }
+      if (step.images && step.images.length > 0) {
+        var images = document.createElement("span");
+        images.className = "aicw-step-images";
+        step.images.forEach(function (src) {
+          var img = document.createElement("img");
+          img.src = src;
+          img.alt = "";
+          images.appendChild(img);
+        });
+        row.appendChild(images);
+      }
+    }
+
+    var STATUS_SENTINEL_REGEX = /<!--AICW_STATUS:(\{.*?\})-->/g;
+
+    // Splits a part-received stream into the status steps and the reply text
+    // that is safe to show: every trailing comment, finished or not, is held
+    // back so none of it flashes up as text.
+    function readStream(full) {
+      var steps = [];
+      var text = full.replace(STATUS_SENTINEL_REGEX, function (match, json) {
+        try {
+          steps.push(JSON.parse(json));
+        } catch (err) {
+          // A step that doesn't parse is simply not shown.
+        }
+        return "";
+      });
+      return {
+        steps: steps,
+        text: text,
+        visible: text.replace(/<!--[\s\S]*$|<(!-?)?$/, ""),
+      };
     }
 
     function appendMessage(role, text) {
@@ -2019,6 +2150,7 @@
         // Lets the server write product links for the storefront the shopper
         // is on rather than the shop's checkout domain.
         payload.storefrontOrigin = window.location.origin;
+        payload.status = true;
         var response = await fetch(chatEndpoint, {
           method: "POST",
           headers: { "Content-Type": chatContentType },
@@ -2060,15 +2192,19 @@
           var chunk = await reader.read();
           if (chunk.done) break;
           full += decoder.decode(chunk.value, { stream: true });
-          // Guard against wiping the typing indicator on a chunk that
-          // decodes to nothing yet (e.g. a split multi-byte character).
-          if (full) {
-            renderMessageContent(assistantEl, full);
-            if (isFollowing) scrollToBottom(false);
+          var received = readStream(full);
+          // The thinking steps stay up until there are words to replace them.
+          if (received.visible.trim()) {
+            renderMessageContent(assistantEl, received.visible);
+          } else {
+            received.steps.forEach(function (step) {
+              renderStatusStep(assistantEl, step);
+            });
           }
+          if (isFollowing) scrollToBottom(false);
         }
 
-        var extracted = extractProductCards(full);
+        var extracted = extractProductCards(readStream(full).text);
 
         if (extracted.handoffRequested) {
           renderHandoffStatus("waiting");
@@ -2092,13 +2228,8 @@
 
         renderMessageContent(assistantEl, extracted.text);
         if (extracted.products.length > 0) {
-          // A sibling of the message bubble, not a child of it — so it can
-          // span the full width of .aicw-messages instead of being capped
-          // by the bubble's 85% max-width and padding.
-          var productsEl = document.createElement("div");
-          productsEl.className = "aicw-product-message";
-          renderProductCards(productsEl, extracted.products);
-          messagesEl.appendChild(productsEl);
+          appendProductCards(extracted.products);
+          saveCards(extracted.text, extracted.products);
         }
         if (extracted.workflowOptions.length > 0) {
           renderWorkflowOptions(extracted.workflowOptions);

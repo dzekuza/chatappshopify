@@ -9,6 +9,14 @@ Chronological log of notable changes to the project. Newest first.
 This is a human-curated log — not a mirror of `git log`. Record *why*, not just
 *what*; the diff already covers *what*.
 
+## 2026-12-13 — Thinking steps while Orby replies
+- The chat shows what the tools are doing (search term, result count and thumbnails, order lookup, handoff, page opening) with a running timer, in place of the three dots. Sent as `AICW_STATUS` comments in the text stream, only when the widget asks with `status: true`, so cached older widgets never see them. Storefront only.
+
+## 2026-12-13 — Product cards stay in the chat; 14px reply text
+- A reply that opened the product page lost its card when the history was re-rendered (only text is stored). The widget now keeps the cards in `localStorage` (last 10 per conversation) and restores them.
+- A reply that links to or opens a product without searching now gets its card from a lookup by handle (`productHandlesIn`, `productCardsFor`). Storefront chat only, not the admin preview.
+- `.aicw-message-paragraph` and `.aicw-message-list` are 14px.
+
 ## 2026-12-13 — Widget survives storefront re-renders; storefront links; no card-only replies
 - ohubo reported: chat closed after Orby opened a product page; the model-chooser answer was
   sometimes only a card, or linked to `checkout.ohubo.com`. Web app deployed by push; the Shopify app version (theme extension) failed in CI: it needs `[network_access] allowed_sources`. Declared `allowed_sources = []` in both app configs.

@@ -21,6 +21,41 @@ const NAVIGATE_SENTINEL_SUFFIX = "-->";
 // needsHuman/aiPaused state for the widget to resync from on load/reload).
 const HANDOFF_SENTINEL = "\n\n<!--AICW_HANDOFF-->";
 
+export type StatusStep = {
+  id: string;
+  label: string;
+  detail?: string;
+  images?: string[];
+};
+
+/**
+ * Lets a tool say what it is doing while the reply is still being worked on.
+ * Each step is written into the stream as its own AICW_STATUS comment, so it
+ * is only switched on for widgets that ask for it — an older cached widget
+ * would print the comment to the shopper.
+ */
+export function createStatusChannel(enabled: boolean) {
+  let write: ((chunk: string) => void) | null = null;
+  const queued: string[] = [];
+
+  return {
+    emit(step: StatusStep) {
+      if (!enabled) return;
+      // ">" is escaped so a search term can't end the comment early.
+      const json = JSON.stringify(step).replace(/>/g, "\\u003e");
+      const chunk = `<!--AICW_STATUS:${json}-->`;
+      if (write) write(chunk);
+      else queued.push(chunk);
+    },
+    connect(next: ((chunk: string) => void) | null) {
+      write = next;
+      if (write) queued.splice(0).forEach(write);
+    },
+  };
+}
+
+export type StatusChannel = ReturnType<typeof createStatusChannel>;
+
 export type NavigateTarget = { url: string; title?: string | null };
 
 /**
@@ -38,14 +73,16 @@ export type StreamErrorHandler = (error: unknown) => Promise<string> | string;
 
 function buildSentinelStream(
   source: ReadableStream<string>,
-  getTrailer: (fullText: string) => string,
+  getTrailer: (fullText: string) => string | Promise<string>,
   onStreamError?: StreamErrorHandler,
+  status?: StatusChannel,
 ) {
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       const encoder = new TextEncoder();
       const reader = source.getReader();
       let fullText = "";
+      status?.connect((chunk) => controller.enqueue(encoder.encode(chunk)));
       try {
         try {
           // eslint-disable-next-line no-constant-condition
@@ -63,15 +100,22 @@ function buildSentinelStream(
           // before the failure belong to an answer that never arrived.
           return;
         }
-        const trailer = getTrailer(fullText);
+        const trailer = await getTrailer(fullText);
         if (trailer) {
           controller.enqueue(encoder.encode(trailer));
         }
       } finally {
+        status?.connect(null);
         controller.close();
       }
     },
   });
+}
+
+/** Handles of the products a piece of text (or a url) links to. */
+export function productHandlesIn(text: string): string[] {
+  const matches = text.matchAll(/\/products\/([\p{L}\p{N}_-]+)/gu);
+  return [...new Set([...matches].map((match) => match[1]))];
 }
 
 // The model can call searchProducts more than once in a single turn (e.g.
@@ -81,9 +125,17 @@ function buildSentinelStream(
 // recommends. When the text names a product from an earlier call by title,
 // prefer results that match what's actually being talked about over
 // whatever the last (possibly unrelated) call happened to return.
-function preferMentionedProducts(products: unknown[], fullText: string): unknown[] {
+function preferMentionedProducts(
+  products: unknown[],
+  fullText: string,
+): unknown[] {
+  const linked = new Set(productHandlesIn(fullText));
   const mentioned = products.filter((p) => {
-    const title = (p as { title?: unknown })?.title;
+    const { title, handle } = (p ?? {}) as {
+      title?: unknown;
+      handle?: unknown;
+    };
+    if (typeof handle === "string" && linked.has(handle)) return true;
     return typeof title === "string" && title && fullText.includes(title);
   });
   return mentioned.length > 0 ? mentioned : products;
@@ -137,17 +189,20 @@ export function textStreamWithProductCards(
 // the plain textStreamWithProductCards above.
 export function textStreamWithProductCardsAndNavigation(
   result: TextStreamSource,
-  getProducts: () => unknown[] | null,
+  getProducts: (
+    fullText: string,
+  ) => unknown[] | null | Promise<unknown[] | null>,
   getNavigateTarget: () => NavigateTarget | null,
   extraHeaders: Record<string, string> = {},
   onStreamError?: StreamErrorHandler,
   getHandoffRequested?: () => boolean,
+  status?: StatusChannel,
 ) {
   const stream = buildSentinelStream(
     result.textStream,
-    (fullText) => {
+    async (fullText) => {
       let trailer = "";
-      const products = getProducts();
+      const products = await getProducts(fullText);
       if (products && products.length > 0) {
         const shown = preferMentionedProducts(products, fullText);
         trailer += `${PRODUCTS_SENTINEL_PREFIX}${JSON.stringify(shown)}${PRODUCTS_SENTINEL_SUFFIX}`;
@@ -162,6 +217,7 @@ export function textStreamWithProductCardsAndNavigation(
       return trailer;
     },
     onStreamError,
+    status,
   );
 
   return new Response(stream, {

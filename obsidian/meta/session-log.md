@@ -19,6 +19,16 @@ Entry format:
 - **Next:** the first thing to do next session
 ```
 
+## 2026-12-13 — Thinking steps in the chat
+- **Changed:** `product-card-stream.server.ts`, chat route, widget JS/CSS.
+- **Status:** checks pass, indicator seen in a headless-Chrome harness; uncommitted.
+- **Next:** push, then watch on ohubo.com that steps arrive live through the app proxy.
+
+## 2026-12-13 — Product cards persist in chat; 14px reply text
+- **Changed:** widget JS/CSS, `apps.chat-widget.chat.tsx`, `product-card-stream.server.ts`.
+- **Status:** typecheck, lint, build pass; uncommitted, not tried on a live store.
+- **Next:** commit, push, test a recommendation on ohubo.com.
+
 ## 2026-12-13 — ohubo: widget closed after navigation, card-only / checkout-link answers
 - **Changed:** widget `keepMounted` + `storefrontOrigin`; new `storefront-links.server.ts`,
   `chat-text-reply.server.ts`; both chat routes; workflow prompt.

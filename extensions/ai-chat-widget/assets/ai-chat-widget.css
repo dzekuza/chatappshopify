@@ -502,6 +502,7 @@
 
 .aicw-message-paragraph {
   margin: 0 0 6px;
+  font-size: 14px;
   word-break: break-word;
 }
 
@@ -511,6 +512,7 @@
 
 .aicw-message-list {
   margin: 0 0 6px;
+  font-size: 14px;
   padding-left: 18px;
 }
 
@@ -941,11 +943,110 @@
   }
 }
 
+.aicw-thinking {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  color: #6b6b6b;
+  white-space: normal;
+}
+
+.aicw-thinking svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.aicw-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aicw-steps:empty {
+  display: none;
+}
+
+.aicw-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  animation: aicw-step-in 0.2s var(--aicw-ease-out);
+}
+
+.aicw-step-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.aicw-step-detail {
+  color: #9a9a9a;
+}
+
+.aicw-step-images {
+  display: flex;
+  flex-basis: 100%;
+  padding-left: 20px;
+}
+
+.aicw-step-images img {
+  width: 22px;
+  height: 22px;
+  border: 1px solid #e5e5e5;
+  border-radius: 999px;
+  background: #fff;
+  object-fit: cover;
+}
+
+.aicw-step-images img + img {
+  margin-left: -6px;
+}
+
+.aicw-working {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aicw-working svg,
+.aicw-working-label {
+  animation: aicw-pulse 1.4s ease-in-out infinite;
+}
+
+.aicw-working-time {
+  font-variant-numeric: tabular-nums;
+  color: #9a9a9a;
+}
+
+@keyframes aicw-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@keyframes aicw-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
 /* Neither this file nor the admin preview honoured prefers-reduced-motion at
    all. Gentler rather than none: a shopper who asks for reduced motion still
    needs to see that the panel opened and that the assistant is working, so
    opacity is kept and only the movement is dropped. */
 @media (prefers-reduced-motion: reduce) {
+  .aicw-step,
+  .aicw-working svg,
+  .aicw-working-label {
+    animation: none;
+  }
+
   .aicw-panel {
     transform: none;
     transition:
