@@ -14,7 +14,7 @@ updated: 2026-12-13
 
 ## Current focus
 
-**2026-12-13 — ohubo widget fixes (pushed).** Chat survives the storefront's
+**2026-12-13 — ohubo widget fixes (pushed).** Web app deployed by push; the Shopify app version (theme extension) failed in CI: it needs `[network_access] allowed_sources`. Chat survives the storefront's
 re-render, links follow the shopper's domain, no card-only replies (see [[changelog]]). Next: run the model chooser on ohubo.com. Older items below.
 
 **2026-11-30 — Fallback cooldown scoped per credential (uncommitted).** The

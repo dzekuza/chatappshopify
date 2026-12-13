@@ -23,7 +23,7 @@ Entry format:
 - **Changed:** widget `keepMounted` + `storefrontOrigin`; new `storefront-links.server.ts`,
   `chat-text-reply.server.ts`; both chat routes; workflow prompt.
 - **Status:** typecheck, lint, build pass; widget checked on live ohubo.com with the new JS swapped
-  in; server changes checked with a mock model only. Committed and pushed.
+  in; server changes checked with a mock model only. Web app deployed by push; the Shopify app version (theme extension) failed in CI: it needs `[network_access] allowed_sources`.
 - **Next:** Run the model chooser on ohubo.com.
 
 ## 2026-11-30 — Per-credential fallback cooldown + Gemini model/price review

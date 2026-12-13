@@ -51,6 +51,11 @@ api_version = "2026-07"
 api_version = "unstable"
 subscription = []
 
+# Required by Shopify for apps that run on the online store. The theme widget
+# only talks to the shop itself and Shopify's CDN.
+[network_access]
+allowed_sources = []
+
 [access_scopes]
 scopes = "read_files,write_files,read_metaobjects,read_orders,read_products,write_customers"
 optional_scopes = [ ]

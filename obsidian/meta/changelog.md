@@ -11,7 +11,7 @@ This is a human-curated log — not a mirror of `git log`. Record *why*, not jus
 
 ## 2026-12-13 — Widget survives storefront re-renders; storefront links; no card-only replies
 - ohubo reported: chat closed after Orby opened a product page; the model-chooser answer was
-  sometimes only a card, or linked to `checkout.ohubo.com`. Deployed by push.
+  sometimes only a card, or linked to `checkout.ohubo.com`. Web app deployed by push; the Shopify app version (theme extension) failed in CI: it needs `[network_access] allowed_sources`. Declared `allowed_sources = []` in both app configs.
 - **Widget:** a React storefront with a failed hydration (#418) re-renders the document and left an
   empty `#ai-chat-widget-root`. The widget now moves its live nodes into the new element.
 - **Links:** the widget sends `storefrontOrigin`; product, collection, page, blog and policy links on
