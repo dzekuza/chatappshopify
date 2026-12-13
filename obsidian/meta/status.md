@@ -1,6 +1,6 @@
 ---
 tags: [meta, status]
-updated: 2026-11-30
+updated: 2026-12-13
 ---
 
 # Current status — chatappshopify
@@ -10,9 +10,12 @@ updated: 2026-11-30
 > it (don't append) whenever the state changes. History belongs in [[session-log]]
 > and [[changelog]], not here.
 
-**Last updated:** 2026-11-30
+**Last updated:** 2026-12-13
 
 ## Current focus
+
+**2026-12-13 — ohubo widget fixes (pushed).** Chat survives the storefront's
+re-render, links follow the shopper's domain, no card-only replies (see [[changelog]]). Next: run the model chooser on ohubo.com. Older items below.
 
 **2026-11-30 — Fallback cooldown scoped per credential (uncommitted).** The
 fallback (pushed in 234614a) now keys its 2-min "skip overloaded model" cooldown

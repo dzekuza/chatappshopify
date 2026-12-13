@@ -375,6 +375,10 @@
   function init(settings) {
     if (!settings || settings.enabled === false) return;
 
+    // The host page may have replaced our div while settings were loading
+    // (see keepMounted below).
+    root = document.getElementById("ai-chat-widget-root") || root;
+
     var horizontalPosition = settings.horizontalPosition || "right";
     var verticalPosition = settings.verticalPosition || "lowest";
     root.classList.add("aicw-h-" + horizontalPosition);
@@ -1347,13 +1351,46 @@
       vv.addEventListener("scroll", syncViewport);
     }
 
-    new MutationObserver(function () {
+    var classObserver = new MutationObserver(function () {
       syncScrollLock();
       syncViewport();
-    }).observe(root, {
-      attributes: true,
-      attributeFilter: ["class"],
     });
+    function watchRootClass() {
+      classObserver.observe(root, {
+        attributes: true,
+        attributeFilter: ["class"],
+      });
+    }
+    watchRootClass();
+
+    // A React storefront whose hydration fails re-renders the whole document,
+    // leaving a new, empty div in place of ours — the open chat vanished a
+    // moment after a page load. Move the live nodes (listeners, messages and
+    // open state intact) into whatever element now carries our id.
+    function keepMounted() {
+      var next = document.getElementById("ai-chat-widget-root");
+      if (!next || bubble.parentNode === next) return;
+      var previous = root;
+      root = next;
+      previous.classList.forEach(function (name) {
+        root.classList.add(name);
+      });
+      root.style.cssText = previous.style.cssText;
+      root.appendChild(bubble);
+      root.appendChild(panelEl);
+      if (activePeekEl) root.appendChild(activePeekEl);
+      // The body was replaced too, so any scroll lock went with it.
+      scrollLock = null;
+      watchRootClass();
+      syncScrollLock();
+      syncViewport();
+      if (isFollowing) scrollToBottom(false);
+    }
+    new MutationObserver(keepMounted).observe(document, {
+      childList: true,
+      subtree: true,
+    });
+    keepMounted();
     if (mobileQuery.addEventListener) {
       mobileQuery.addEventListener("change", syncScrollLock);
     }
@@ -1519,7 +1556,8 @@
             ? part.slice(0, part.length - trailing.length)
             : part;
           if (isHttpUrl(url)) {
-            appendSafeLink(el, url, url);
+            // Show the address the link really opens (see toStorefrontUrl).
+            appendSafeLink(el, url, toStorefrontUrl(url));
             if (trailing) el.appendChild(document.createTextNode(trailing));
           } else {
             el.appendChild(document.createTextNode(part));
@@ -1978,6 +2016,9 @@
     // navigate sentinels, so extractProductCards is a no-op for it.
     async function sendChatRequest(payload, assistantEl) {
       try {
+        // Lets the server write product links for the storefront the shopper
+        // is on rather than the shop's checkout domain.
+        payload.storefrontOrigin = window.location.origin;
         var response = await fetch(chatEndpoint, {
           method: "POST",
           headers: { "Content-Type": chatContentType },

@@ -4,6 +4,12 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { z } from "zod";
 import { authenticate } from "../shopify.server";
 import {
+  MAX_REPLY_STEPS,
+  ensureTextReply,
+  reserveLastStepForText,
+  writeReplyInstruction,
+} from "../chat-text-reply.server";
+import {
   FACTUAL_ACCURACY_GUARDRAILS,
   merchantPersonaPrompt,
   storeContextPrompt,
@@ -357,37 +363,41 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   let lastProductResults: unknown[] | null = null;
 
-  const result = streamText({
-    model: withModelFallback(
-      google(geminiModel),
-      google(fallbackGeminiModel(geminiModel)),
-      usesOwnKey ? session.shop : "shared-key",
+  const model = withModelFallback(
+    google(geminiModel),
+    google(fallbackGeminiModel(geminiModel)),
+    usesOwnKey ? session.shop : "shared-key",
+  );
+  const system = [
+    merchantPersonaPrompt(systemPrompt),
+    storeContextPrompt(storeAudit?.storeContext),
+    languageInstruction(language),
+    knowledgeBasePrompt(knowledgeEntries),
+    catalogOverviewPrompt(catalogProducts),
+    storePagesPrompt(storePages),
+    catalogEntriesPrompt(catalogEntries),
+    storefrontPrompt(
+      catalogSync?.storeUrl ?? null,
+      catalogSync?.platform ?? null,
     ),
+    STOCK_TOOL_INSTRUCTION,
+    ORDER_TOOL_INSTRUCTION,
+    HANDOFF_TOOL_INSTRUCTION,
+    workflowRecommendationContext,
+    // Last, so it overrides anything the merchant configured above.
+    FACTUAL_ACCURACY_GUARDRAILS,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  const result = streamText({
+    model,
     // See apps.chat-widget.chat.tsx — same stall cap as the storefront route.
     timeout: { chunkMs: 30_000, totalMs: 120_000 },
-    system: [
-      merchantPersonaPrompt(systemPrompt),
-      storeContextPrompt(storeAudit?.storeContext),
-      languageInstruction(language),
-      knowledgeBasePrompt(knowledgeEntries),
-      catalogOverviewPrompt(catalogProducts),
-      storePagesPrompt(storePages),
-      catalogEntriesPrompt(catalogEntries),
-      storefrontPrompt(
-        catalogSync?.storeUrl ?? null,
-        catalogSync?.platform ?? null,
-      ),
-      STOCK_TOOL_INSTRUCTION,
-      ORDER_TOOL_INSTRUCTION,
-      HANDOFF_TOOL_INSTRUCTION,
-      workflowRecommendationContext,
-      // Last, so it overrides anything the merchant configured above.
-      FACTUAL_ACCURACY_GUARDRAILS,
-    ]
-      .filter(Boolean)
-      .join("\n\n"),
+    system,
     messages,
-    stopWhen: stepCountIs(4),
+    stopWhen: stepCountIs(MAX_REPLY_STEPS),
+    prepareStep: reserveLastStepForText,
     // The preview is where a merchant goes to ask "why isn't my assistant
     // working?", so its result feeds the same health flag the Plans page
     // reads — a successful test here clears a stale failure.
@@ -631,8 +641,24 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     },
   });
 
+  // Same rule as the storefront route: never a card with no words.
+  const textStream = ensureTextReply(
+    result.textStream,
+    () =>
+      streamText({
+        model,
+        timeout: { chunkMs: 30_000, totalMs: 120_000 },
+        system: `${system}\n\n${writeReplyInstruction(lastProductResults, null)}`,
+        messages,
+        onError: ({ error }) => {
+          recordAiFailure(session.shop, error, usesOwnKey).catch(() => {});
+        },
+      }).textStream,
+    AI_UNAVAILABLE_MESSAGE,
+  );
+
   return textStreamWithProductCards(
-    result,
+    { textStream },
     () => lastProductResults,
     {},
     async (error) => {

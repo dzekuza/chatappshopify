@@ -1,5 +1,15 @@
 import type { ActionFunctionArgs } from "react-router";
 import { streamText, tool, stepCountIs, type ModelMessage } from "ai";
+import {
+  MAX_REPLY_STEPS,
+  ensureTextReply,
+  reserveLastStepForText,
+  writeReplyInstruction,
+} from "../chat-text-reply.server";
+import {
+  resolveShopperStorefront,
+  rewriteStorefrontLinks,
+} from "../storefront-links.server";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { z } from "zod";
 import { authenticate } from "../shopify.server";
@@ -247,8 +257,10 @@ function buildProductQuery(
 function buildProductUrl(
   product: { handle?: unknown; onlineStoreUrl?: unknown },
   catalogSync: { storeUrl: string | null; platform: string | null } | null,
+  shopperOrigin: string | null,
 ) {
   const handle = product.handle ? String(product.handle) : null;
+  if (shopperOrigin && handle) return `${shopperOrigin}/products/${handle}`;
   if (catalogSync?.platform === "headless" && catalogSync.storeUrl && handle) {
     return `${catalogSync.storeUrl}/products/${handle}`;
   }
@@ -797,6 +809,20 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }),
   ]);
 
+  // Where the shopper actually is — links must point there, not at the
+  // primary (checkout) domain. See storefront-links.server.ts.
+  const shopperOrigin = resolveShopperStorefront(
+    body?.storefrontOrigin,
+    catalogSync?.storeUrl,
+    settings.storefrontOrigins,
+  );
+  const rewriteLinks = (text: string) =>
+    rewriteStorefrontLinks(
+      text,
+      [catalogSync?.storeUrl, session.shop],
+      shopperOrigin,
+    );
+
   // Log the shopper's question for the "top unanswered questions" panel —
   // only real storefront traffic, never the admin preview (see
   // app.chat-widget.preview.tsx). Fire-and-forget: a logging failure should
@@ -833,18 +859,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // below.
   let handoffRequested = false;
 
-  const result = streamText({
-    model: withModelFallback(
-      google(geminiModel),
-      google(fallbackGeminiModel(geminiModel)),
-      usesOwnKey ? session.shop : "shared-key",
-    ),
-    // Upper bound on a reply that has started but then stalls, so a hung
-    // Gemini stream ends in the "assistant unavailable" message instead of
-    // running until Vercel kills the function at 300 s. The no-output-yet
-    // case is handled faster by withModelFallback.
-    timeout: { chunkMs: 30_000, totalMs: 120_000 },
-    system: [
+  const model = withModelFallback(
+    google(geminiModel),
+    google(fallbackGeminiModel(geminiModel)),
+    usesOwnKey ? session.shop : "shared-key",
+  );
+  const system = rewriteLinks(
+    [
       merchantPersonaPrompt(settings.systemPrompt),
       storeContextPrompt(storeAudit?.storeContext),
       languageInstruction(settings.language),
@@ -867,45 +888,60 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     ]
       .filter(Boolean)
       .join("\n\n"),
+  );
+  const modelMessages = messages.map((m) =>
+    m.role === "user"
+      ? ({
+          role: m.role,
+          content: toGeminiMessageContent(String(m.content)),
+        } as ModelMessage)
+      : ({ ...m, content: rewriteLinks(String(m.content)) } as ModelMessage),
+  );
+  // Upper bound on a reply that has started but then stalls, so a hung Gemini
+  // stream ends in the "assistant unavailable" message instead of running
+  // until Vercel kills the function at 300 s. The no-output-yet case is
+  // handled faster by withModelFallback.
+  const timeout = { chunkMs: 30_000, totalMs: 120_000 };
+  // A model call that throws is the only signal the merchant ever gets that
+  // their Gemini key is exhausted or invalid, so it's recorded rather than
+  // swallowed — the Plans page reads it back. See ai-status.server.ts.
+  const onError = ({ error }: { error: unknown }) => {
+    recordAiFailure(session.shop, error, usesOwnKey).catch(() => {});
+  };
+  const saveReply = async ({ text }: { text: string }) => {
+    recordAiSuccess(session.shop).catch(() => {});
+    if (text) {
+      await prisma.chatMessage.create({
+        data: {
+          shop: session.shop,
+          conversationId,
+          role: "assistant",
+          content: text,
+        },
+      });
+
+      notifyAssistantMessage({
+        shop: session.shop,
+        conversationId,
+        content: text,
+      });
+    }
+  };
+
+  const result = streamText({
+    model,
+    timeout,
+    system,
     // A shopper's attached image comes through here as a bare url inside a
     // plain-string user message (see ATTACHMENT_IMAGE_URL_REGEX above) —
     // `messages` itself stays plain strings throughout (it's also used for
-    // DB persistence and knowledge-query logging below), so the multimodal
-    // conversion only happens on this derived copy handed to the model.
-    messages: messages.map((m) =>
-      m.role === "user"
-        ? ({
-            role: m.role,
-            content: toGeminiMessageContent(String(m.content)),
-          } as ModelMessage)
-        : m,
-    ),
-    stopWhen: stepCountIs(4),
-    // A model call that throws is the only signal the merchant ever gets that
-    // their Gemini key is exhausted or invalid, so it's recorded rather than
-    // swallowed — the Plans page reads it back. See ai-status.server.ts.
-    onError: ({ error }) => {
-      recordAiFailure(session.shop, error, usesOwnKey).catch(() => {});
-    },
-    onFinish: async ({ text }) => {
-      recordAiSuccess(session.shop).catch(() => {});
-      if (text) {
-        await prisma.chatMessage.create({
-          data: {
-            shop: session.shop,
-            conversationId,
-            role: "assistant",
-            content: text,
-          },
-        });
-
-        notifyAssistantMessage({
-          shop: session.shop,
-          conversationId,
-          content: text,
-        });
-      }
-    },
+    // DB persistence and knowledge-query logging), so the multimodal
+    // conversion only happens on the derived copy handed to the model.
+    messages: modelMessages,
+    stopWhen: stepCountIs(MAX_REPLY_STEPS),
+    prepareStep: reserveLastStepForText,
+    onError,
+    onFinish: saveReply,
     tools: {
       searchProducts: tool({
         description:
@@ -1029,7 +1065,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
             .map((p: Record<string, unknown>) => ({
               title: p.title,
               handle: p.handle,
-              url: buildProductUrl(p, catalogSync),
+              url: buildProductUrl(p, catalogSync, shopperOrigin),
               price: (
                 p.priceRangeV2 as { minVariantPrice?: unknown } | undefined
               )?.minVariantPrice,
@@ -1250,8 +1286,25 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     },
   });
 
+  const textStream = ensureTextReply(
+    result.textStream,
+    () =>
+      streamText({
+        model,
+        timeout,
+        system: `${system}\n\n${writeReplyInstruction(
+          lastProductResults,
+          navigateTarget?.url ?? null,
+        )}`,
+        messages: modelMessages,
+        onError,
+        onFinish: saveReply,
+      }).textStream,
+    AI_UNAVAILABLE_MESSAGE,
+  );
+
   return textStreamWithProductCardsAndNavigation(
-    result,
+    { textStream },
     () => lastProductResults,
     () => navigateTarget,
     { "X-Conversation-Id": conversationId, ...corsHeaders(corsOrigin) },

@@ -230,6 +230,9 @@ export function workflowRecommendationPrompt(
     `preconfigured questions in order:\n\n${qa}\n\nUse their answers to call ` +
     `searchProducts and recommend the single best-fitting product (or a very ` +
     `short shortlist if nothing clearly stands out). Explain briefly why it fits ` +
-    `their answers. Never invent a product or detail that didn't come from the tool.`
+    `their answers. Never invent a product or detail that didn't come from the tool. ` +
+    `This is a normal chat reply: follow all your other instructions (tone, ` +
+    `language, links), and always write it out in text, even when you also ` +
+    `open the product page.`
   );
 }

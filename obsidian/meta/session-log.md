@@ -19,6 +19,13 @@ Entry format:
 - **Next:** the first thing to do next session
 ```
 
+## 2026-12-13 — ohubo: widget closed after navigation, card-only / checkout-link answers
+- **Changed:** widget `keepMounted` + `storefrontOrigin`; new `storefront-links.server.ts`,
+  `chat-text-reply.server.ts`; both chat routes; workflow prompt.
+- **Status:** typecheck, lint, build pass; widget checked on live ohubo.com with the new JS swapped
+  in; server changes checked with a mock model only. Committed and pushed.
+- **Next:** Run the model chooser on ohubo.com.
+
 ## 2026-11-30 — Per-credential fallback cooldown + Gemini model/price review
 
 - **Changed:** `withModelFallback` takes a `cooldownScope` (shop domain for own-key shops,

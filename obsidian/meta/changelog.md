@@ -9,6 +9,17 @@ Chronological log of notable changes to the project. Newest first.
 This is a human-curated log — not a mirror of `git log`. Record *why*, not just
 *what*; the diff already covers *what*.
 
+## 2026-12-13 — Widget survives storefront re-renders; storefront links; no card-only replies
+- ohubo reported: chat closed after Orby opened a product page; the model-chooser answer was
+  sometimes only a card, or linked to `checkout.ohubo.com`. Deployed by push.
+- **Widget:** a React storefront with a failed hydration (#418) re-renders the document and left an
+  empty `#ai-chat-widget-root`. The widget now moves its live nodes into the new element.
+- **Links:** the widget sends `storefrontOrigin`; product, collection, page, blog and policy links on
+  the primary (checkout) domain are re-homed onto it before the model sees them
+  (`app/storefront-links.server.ts`).
+- **Text:** the last model step cannot call tools, and a reply with no text is asked for once more
+  (`app/chat-text-reply.server.ts`), in both chat routes.
+
 ## 2026-11-30 — Shopper presence, chat resume, and emailing agent replies to shoppers who left
 - ohubo asked whether they can see a shopper left the chat, and whether a shopper can continue
   later. See ADR-0005 and [[klaviyo-agent-reply-flow]].
