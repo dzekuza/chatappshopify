@@ -9,6 +9,13 @@ Chronological log of notable changes to the project. Newest first.
 This is a human-curated log — not a mirror of `git log`. Record *why*, not just
 *what*; the diff already covers *what*.
 
+## 2026-12-15 — Product search: one search per model, no result count
+
+- `searchProducts` takes `queries` (one per product); a several-word search that
+  finds nothing is retried word by word (`app/product-search.server.ts`). Both
+  chat routes. Keyword searches now sort by relevance.
+- The "Searching products" step no longer shows a result count.
+
 ## 2026-12-13 — Thinking steps while Orby replies
 - The chat shows what the tools are doing (search term, result count and thumbnails, order lookup, handoff, page opening) with a running timer, in place of the three dots. Sent as `AICW_STATUS` comments in the text stream, only when the widget asks with `status: true`, so cached older widgets never see them. Storefront only.
 

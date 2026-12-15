@@ -47,6 +47,7 @@ import {
   createStatusChannel,
   type NavigateTarget,
 } from "../product-card-stream.server";
+import { searchEachTerm, searchTerms } from "../product-search.server";
 import {
   parseQuestions,
   parseWorkflowAnswers,
@@ -935,6 +936,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const fetchProducts = async (
     query: string,
     first: number,
+    // Keyword searches want the closest match first; see below for the rest.
+    byRelevance = false,
   ): Promise<Record<string, unknown>[]> => {
     const response = await admin.graphql(
       `#graphql
@@ -983,8 +986,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           // generic "what do you sell" browse return the exact same first few
           // SKUs every time. Newest-first at least varies as the catalog
           // changes and biases toward what the merchant is actively selling.
-          sortKey: "UPDATED_AT",
-          reverse: true,
+          sortKey: byRelevance ? "RELEVANCE" : "UPDATED_AT",
+          reverse: !byRelevance,
         },
       },
     );
@@ -1071,71 +1074,64 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     tools: {
       searchProducts: tool({
         description:
-          "Search or browse this store's products. Pass specific keywords (e.g. 'blue running shoes') when the shopper names something particular. Leave the query empty when they're just browsing or ask something generic like 'what do you sell' — this returns a sample of available products instead of an empty result. Call this at most once per reply — decide on the right query up front rather than browsing broadly and then calling again to narrow down; the shopper only ever sees the results from your most recent call, so a second call silently replaces the first and can leave your reply describing a product that's no longer shown. Never invent products that don't come from this tool.",
+          "Search or browse this store's products. Pass specific keywords (e.g. 'blue running shoes') when the shopper names something particular. Leave the query empty when they're just browsing or ask something generic like 'what do you sell' — this returns a sample of available products instead of an empty result. When the shopper names several products or models, pass each one as its own entry in queries; never join two names into one entry. Call this at most once per reply — decide on the right query up front rather than browsing broadly and then calling again to narrow down; the shopper only ever sees the results from your most recent call, so a second call silently replaces the first and can leave your reply describing a product that's no longer shown. Never invent products that don't come from this tool.",
         inputSchema: z.object({
-          query: z
-            .string()
+          queries: z
+            .array(z.string())
             .optional()
             .describe(
-              "Specific keywords to search for, e.g. 'blue running shoes'. Omit this entirely for generic browsing questions.",
+              "One entry per product or thing to search for, e.g. ['Vela', 'Lyra'] or ['blue running shoes']. Omit this entirely for generic browsing questions.",
             ),
         }),
-        execute: async ({ query }) => {
-          const keyword = query?.trim();
+        execute: async ({ queries }) => {
+          const terms = searchTerms(queries);
           const step = {
             id: "search",
-            label: keyword
-              ? `Searching products for “${keyword}”`
+            label: terms.length
+              ? `Searching products for ${terms.map((t) => `“${t}”`).join(", ")}`
               : "Browsing products",
           };
           status.emit(step);
-          // See buildProductQuery/collectionGidSet above: keyword +
-          // collection scope can't both go in the query string at once, so
-          // that combination fetches a wider candidate pool by keyword
-          // alone and filters to the allowed collections here instead.
-          const usesCodeSideCollectionFilter =
-            Boolean(keyword) && allowedCollectionGids.size > 0;
-          // A collection_id OR-group in the query string (browsing with a
-          // collection scope, no keyword) returns one row per *matching
-          // collection*, not per product — a product in several allowed
-          // collections shows up several times before any other product
-          // does, which with a plain first:5 confirmed live-testing as
-          // "only Mira" ever getting recommended. Both this and the
-          // code-side-filtered branch above widen the candidate pool and
-          // rely on the handle-based dedupe below to compensate.
-          const queryHasCollectionGroup =
-            !usesCodeSideCollectionFilter && Boolean(collectionFilter);
+          const search = async (keyword: string | undefined) => {
+            // See buildProductQuery/collectionGidSet above: keyword +
+            // collection scope can't both go in the query string at once, so
+            // that combination fetches a wider candidate pool by keyword
+            // alone and filters to the allowed collections here instead.
+            const usesCodeSideCollectionFilter =
+              Boolean(keyword) && allowedCollectionGids.size > 0;
+            // A collection_id OR-group in the query string (browsing with a
+            // collection scope, no keyword) returns one row per *matching
+            // collection*, not per product — a product in several allowed
+            // collections shows up several times before any other product
+            // does, which with a plain first:5 confirmed live-testing as
+            // "only Mira" ever getting recommended. Both this and the
+            // code-side-filtered branch above widen the candidate pool and
+            // rely on the handle-based dedupe in searchEachTerm to compensate.
+            const queryHasCollectionGroup =
+              !usesCodeSideCollectionFilter && Boolean(collectionFilter);
 
-          let products = await fetchProducts(
-            usesCodeSideCollectionFilter
-              ? keyword!
-              : buildProductQuery(keyword, collectionFilter),
-            usesCodeSideCollectionFilter || queryHasCollectionGroup ? 25 : 5,
-          );
-
-          if (usesCodeSideCollectionFilter) {
-            products = products.filter((p: Record<string, unknown>) =>
+            const found = await fetchProducts(
+              usesCodeSideCollectionFilter
+                ? keyword!
+                : buildProductQuery(keyword, collectionFilter),
+              usesCodeSideCollectionFilter || queryHasCollectionGroup ? 25 : 5,
+              Boolean(keyword),
+            );
+            if (!usesCodeSideCollectionFilter) return found;
+            return found.filter((p: Record<string, unknown>) =>
               (
                 (p.collections as { nodes?: { id: string }[] } | undefined)
                   ?.nodes ?? []
               ).some((c) => allowedCollectionGids.has(c.id)),
             );
-          }
+          };
+          const products = await searchEachTerm(terms, search);
 
-          const seenHandles = new Set<string>();
-          products = products.filter((p: Record<string, unknown>) => {
-            const handle = String(p.handle ?? "");
-            if (!handle || seenHandles.has(handle)) return false;
-            seenHandles.add(handle);
-            return true;
-          });
-
-          const mapped = products.slice(0, 5).map(toProductCard);
+          const mapped = products.map(toProductCard);
 
           lastProductResults = mapped.length > 0 ? mapped : null;
           status.emit({
             ...step,
-            detail: `${mapped.length} ${mapped.length === 1 ? "result" : "results"}`,
             images: mapped
               .map((product) => product.image)
               .filter((image): image is string => typeof image === "string")

@@ -10,11 +10,15 @@ updated: 2026-12-13
 > it (don't append) whenever the state changes. History belongs in [[session-log]]
 > and [[changelog]], not here.
 
-**Last updated:** 2026-12-13
+**Last updated:** 2026-12-15
 
 ## Current focus
 
-**2026-12-13 — Thinking steps, persistent product cards, 14px text (uncommitted).**
+**2026-12-15 — One search per model, no result count (pushed).** Client
+saw "Vela Lyra — 0 results". Next: ask about Vela and
+Lyra on ohubo.com.
+
+**2026-12-13 — Thinking steps, persistent product cards, 14px text (pushed, acc2eb0).**
 Unknown until live: whether Shopify's app proxy passes the steps through as
 they happen or holds them until the end (then only the timer shows).
 Typecheck, lint and build pass; not tried on a live store. Next: commit and

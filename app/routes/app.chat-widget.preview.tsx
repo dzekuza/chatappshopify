@@ -15,6 +15,7 @@ import {
   storeContextPrompt,
 } from "../chat-guardrails.server";
 import { textStreamWithProductCards } from "../product-card-stream.server";
+import { searchEachTerm, searchTerms } from "../product-search.server";
 import {
   FREE_TIER_DEFAULT_MODEL,
   fallbackGeminiModel,
@@ -410,100 +411,93 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     tools: {
       searchProducts: tool({
         description:
-          "Search or browse this store's products. Pass specific keywords (e.g. 'blue running shoes') when the shopper names something particular. Leave the query empty when they're just browsing or ask something generic like 'what do you sell' — this returns a sample of available products instead of an empty result. Call this at most once per reply — decide on the right query up front rather than browsing broadly and then calling again to narrow down; the merchant only ever sees the results from your most recent call, so a second call silently replaces the first and can leave your reply describing a product that's no longer shown. Never invent products that don't come from this tool.",
+          "Search or browse this store's products. Pass specific keywords (e.g. 'blue running shoes') when the shopper names something particular. Leave the query empty when they're just browsing or ask something generic like 'what do you sell' — this returns a sample of available products instead of an empty result. When the shopper names several products or models, pass each one as its own entry in queries; never join two names into one entry. Call this at most once per reply — decide on the right query up front rather than browsing broadly and then calling again to narrow down; the merchant only ever sees the results from your most recent call, so a second call silently replaces the first and can leave your reply describing a product that's no longer shown. Never invent products that don't come from this tool.",
         inputSchema: z.object({
-          query: z
-            .string()
+          queries: z
+            .array(z.string())
             .optional()
             .describe(
-              "Specific keywords to search for, e.g. 'blue running shoes'. Omit this entirely for generic browsing questions.",
+              "One entry per product or thing to search for, e.g. ['Vela', 'Lyra'] or ['blue running shoes']. Omit this entirely for generic browsing questions.",
             ),
         }),
-        execute: async ({ query }) => {
-          const keyword = query?.trim();
-          const usesCodeSideCollectionFilter =
-            Boolean(keyword) && allowedCollectionGids.size > 0;
-          // A collection_id OR-group in the query string (browsing with a
-          // collection scope, no keyword) returns one row per *matching
-          // collection*, not per product — see apps.chat-widget.chat.tsx for
-          // the live-testing case ("only Mira" ever recommended) this fixes.
-          const queryHasCollectionGroup =
-            !usesCodeSideCollectionFilter && Boolean(collectionFilter);
+        execute: async ({ queries }) => {
+          const search = async (keyword: string | undefined) => {
+            const usesCodeSideCollectionFilter =
+              Boolean(keyword) && allowedCollectionGids.size > 0;
+            // A collection_id OR-group in the query string (browsing with a
+            // collection scope, no keyword) returns one row per *matching
+            // collection*, not per product — see apps.chat-widget.chat.tsx for
+            // the live-testing case ("only Mira" ever recommended) this fixes.
+            const queryHasCollectionGroup =
+              !usesCodeSideCollectionFilter && Boolean(collectionFilter);
 
-          const response = await admin.graphql(
-            `#graphql
-              query SearchProducts($query: String!, $first: Int!, $sortKey: ProductSortKeys!, $reverse: Boolean!) {
-                products(first: $first, query: $query, sortKey: $sortKey, reverse: $reverse) {
-                  nodes {
-                    title
-                    handle
-                    onlineStoreUrl
-                    priceRangeV2 {
-                      minVariantPrice {
-                        amount
-                        currencyCode
+            const response = await admin.graphql(
+              `#graphql
+                query SearchProducts($query: String!, $first: Int!, $sortKey: ProductSortKeys!, $reverse: Boolean!) {
+                  products(first: $first, query: $query, sortKey: $sortKey, reverse: $reverse) {
+                    nodes {
+                      title
+                      handle
+                      onlineStoreUrl
+                      priceRangeV2 {
+                        minVariantPrice {
+                          amount
+                          currencyCode
+                        }
                       }
-                    }
-                    featuredImage {
-                      url
-                    }
-                    totalInventory
-                    productType
-                    description
-                    variants(first: 25) {
-                      nodes {
-                        title
-                        availableForSale
-                        selectedOptions {
-                          name
-                          value
+                      featuredImage {
+                        url
+                      }
+                      totalInventory
+                      productType
+                      description
+                      variants(first: 25) {
+                        nodes {
+                          title
+                          availableForSale
+                          selectedOptions {
+                            name
+                            value
+                          }
+                        }
+                      }
+                      collections(first: 20) {
+                        nodes {
+                          id
                         }
                       }
                     }
-                    collections(first: 20) {
-                      nodes {
-                        id
-                      }
-                    }
                   }
-                }
-              }`,
-            {
-              variables: {
-                query: usesCodeSideCollectionFilter
-                  ? keyword!
-                  : buildProductQuery(keyword, collectionFilter),
-                first:
-                  usesCodeSideCollectionFilter || queryHasCollectionGroup
-                    ? 25
-                    : 5,
-                // See apps.chat-widget.chat.tsx — unset, `products` defaults
-                // to a fixed id order, so every generic browse returned the
-                // exact same first few SKUs regardless of the conversation.
-                sortKey: "UPDATED_AT",
-                reverse: true,
+                }`,
+              {
+                variables: {
+                  query: usesCodeSideCollectionFilter
+                    ? keyword!
+                    : buildProductQuery(keyword, collectionFilter),
+                  first:
+                    usesCodeSideCollectionFilter || queryHasCollectionGroup
+                      ? 25
+                      : 5,
+                  // See apps.chat-widget.chat.tsx — a keyword search wants the
+                  // closest match first; a browse would otherwise return the
+                  // same few SKUs in fixed id order every time.
+                  sortKey: keyword ? "RELEVANCE" : "UPDATED_AT",
+                  reverse: !keyword,
+                },
               },
-            },
-          );
-          const json = await response.json();
-          let products = json?.data?.products?.nodes ?? [];
-
-          if (usesCodeSideCollectionFilter) {
-            products = products.filter((p: Record<string, unknown>) =>
+            );
+            const json = await response.json();
+            const found: Record<string, unknown>[] =
+              json?.data?.products?.nodes ?? [];
+            if (!usesCodeSideCollectionFilter) return found;
+            return found.filter((p) =>
               (
                 (p.collections as { nodes?: { id: string }[] } | undefined)
                   ?.nodes ?? []
               ).some((c) => allowedCollectionGids.has(c.id)),
             );
-          }
-
-          const seenHandles = new Set<string>();
-          products = products.filter((p: Record<string, unknown>) => {
-            const handle = String(p.handle ?? "");
-            if (!handle || seenHandles.has(handle)) return false;
-            seenHandles.add(handle);
-            return true;
-          });
+          };
+          const products = await searchEachTerm(searchTerms(queries), search);
 
           // onlineStoreUrl is null whenever a product isn't published to the
           // classic "Online Store" sales channel specifically — several real
@@ -513,27 +507,24 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           // opens links from inside the Shopify admin iframe, so the
           // fallback needs the shop's own absolute domain, not a relative
           // path. See buildProductUrl for the headless-storefront override.
-          const mapped = products
-            .slice(0, 5)
-            .map((p: Record<string, unknown>) => ({
-              title: p.title,
-              handle: p.handle,
-              url: buildProductUrl(p, catalogSync, session.shop),
-              price: (
-                p.priceRangeV2 as { minVariantPrice?: unknown } | undefined
-              )?.minVariantPrice,
-              image: (p.featuredImage as { url?: unknown } | undefined)?.url,
-              inStock: ((p.totalInventory as number) ?? 0) > 0,
-              productType: p.productType || null,
-              description: p.description
-                ? String(p.description).slice(0, MAX_PRODUCT_DESCRIPTION_CHARS)
-                : null,
-              // Variant-level availability, so the assistant can say "size M is
-              // sold out but L and XL are in" instead of only knowing whether
-              // the product as a whole has any stock at all. Omitted for
-              // single-variant products, where it's just noise in the prompt.
-              variants: summarizeVariants(p.variants),
-            }));
+          const mapped = products.map((p: Record<string, unknown>) => ({
+            title: p.title,
+            handle: p.handle,
+            url: buildProductUrl(p, catalogSync, session.shop),
+            price: (p.priceRangeV2 as { minVariantPrice?: unknown } | undefined)
+              ?.minVariantPrice,
+            image: (p.featuredImage as { url?: unknown } | undefined)?.url,
+            inStock: ((p.totalInventory as number) ?? 0) > 0,
+            productType: p.productType || null,
+            description: p.description
+              ? String(p.description).slice(0, MAX_PRODUCT_DESCRIPTION_CHARS)
+              : null,
+            // Variant-level availability, so the assistant can say "size M is
+            // sold out but L and XL are in" instead of only knowing whether
+            // the product as a whole has any stock at all. Omitted for
+            // single-variant products, where it's just noise in the prompt.
+            variants: summarizeVariants(p.variants),
+          }));
 
           lastProductResults = mapped.length > 0 ? mapped : null;
 

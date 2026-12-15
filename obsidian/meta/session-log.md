@@ -19,6 +19,13 @@ Entry format:
 - **Next:** the first thing to do next session
 ```
 
+## 2026-12-15 — search models separately, hide result counts
+
+- **Changed:** `product-search.server.ts` (new), both chat routes, status step type.
+- **Status:** typecheck, lint, build and a stand-in search test pass; committed
+  and pushed, not tried with the real model.
+- **Next:** ask about Vela and Lyra on ohubo.com.
+
 ## 2026-12-13 — Thinking steps in the chat
 - **Changed:** `product-card-stream.server.ts`, chat route, widget JS/CSS.
 - **Status:** checks pass, indicator seen in a headless-Chrome harness; uncommitted.

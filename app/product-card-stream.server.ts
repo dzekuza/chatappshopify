@@ -24,7 +24,6 @@ const HANDOFF_SENTINEL = "\n\n<!--AICW_HANDOFF-->";
 export type StatusStep = {
   id: string;
   label: string;
-  detail?: string;
   images?: string[];
 };
 
