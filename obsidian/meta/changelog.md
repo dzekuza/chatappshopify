@@ -9,6 +9,9 @@ Chronological log of notable changes to the project. Newest first.
 This is a human-curated log — not a mirror of `git log`. Record *why*, not just
 *what*; the diff already covers *what*.
 
+## 2026-12-24 — Telegram no longer promises an email to shoppers who left
+- ohubo: Klaviyo refused transactional status for the `Orby Agent Reply` email, so shoppers not subscribed to marketing never get it. The confirmation now asks the agent to reply by email and shows the address. The Klaviyo event is still tracked.
+
 ## 2026-12-15 — Product search: one search per model, no result count
 
 - `searchProducts` takes `queries` (one per product); a several-word search that

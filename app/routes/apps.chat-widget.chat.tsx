@@ -496,7 +496,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       typeof contact.phone === "string" ? contact.phone.trim() : "";
 
     const customerEmailValid =
-      !!customerEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail);
+      !!customerEmail &&
+      customerEmail.length <= 254 &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail);
 
     if (!customerName || !customerEmailValid) {
       return cors(
