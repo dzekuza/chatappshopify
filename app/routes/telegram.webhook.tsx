@@ -286,18 +286,20 @@ async function handleReply(
 
   await sendTelegramMessage(
     chat,
-    `✅ Sent to ${escapeHtml(conversation.customerName)}. ${deliveryNote(outcome)}`,
+    `✅ Sent to ${escapeHtml(conversation.customerName)}. ${deliveryNote(outcome, conversation.customerEmail)}`,
   );
 }
 
 // Tells the agent how the shopper will actually get the reply — the
 // presence half of the Telegram handoff (see presence.server.ts).
-function deliveryNote(outcome: OfflineReplyOutcome) {
+function deliveryNote(outcome: OfflineReplyOutcome, email: string | null) {
   switch (outcome) {
     case "online":
       return "They have the chat open, so they'll see it right away.";
     case "emailed":
-      return "They've left the chat, so it's also going to their email (Klaviyo flow).";
+      // The Klaviyo event is still tracked, but whether a flow actually sends
+      // it isn't something we can see, so don't promise an email.
+      return `They've left the chat — reply to them by email: ${escapeHtml(email ?? "")}`;
     case "no-email":
       return "They've left the chat and gave no email; it's saved and they'll see it if they reopen the chat on that device.";
     case "no-klaviyo":

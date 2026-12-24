@@ -24,7 +24,7 @@ All of these must hold:
   was more than 60 s ago (see [[presence]] below).
 
 The Telegram confirmation tells the agent which case applied ("They have the
-chat open…", "…also going to their email", "…gave no email", "Connect Klaviyo…").
+chat open…", "…reply to them by email: <address>", "…gave no email", "Connect Klaviyo…").
 
 ## Event
 
