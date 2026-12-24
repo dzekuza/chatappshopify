@@ -299,7 +299,7 @@ function deliveryNote(outcome: OfflineReplyOutcome, email: string | null) {
     case "emailed":
       // The Klaviyo event is still tracked, but whether a flow actually sends
       // it isn't something we can see, so don't promise an email.
-      return `They've left the chat — reply to them by email: ${escapeHtml(email ?? "")}`;
+      return `They've left the chat — reply to them by email: ${escapeHtml((email ?? "").slice(0, 254))}`;
     case "no-email":
       return "They've left the chat and gave no email; it's saved and they'll see it if they reopen the chat on that device.";
     case "no-klaviyo":
