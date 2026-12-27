@@ -163,7 +163,7 @@ risk, not solved.
 
 ## ADR-0005 — Shopper presence from the widget poll; offline agent replies go out as a Klaviyo event
 
-- **Status:** Accepted
+- **Status:** Accepted; email delivery and the residual resume-link risk below are superseded by ADR-0006
 - **Date:** 2026-11-30
 
 **Context.** ohubo asked whether the merchant can see that a shopper left the chat, and whether a

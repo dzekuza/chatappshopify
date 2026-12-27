@@ -97,6 +97,8 @@ export async function sendReplyEmail(
   config: ReplyEmailConfig,
   email: ReplyEmail,
 ): Promise<boolean> {
+  // The chat gate accepts looser addresses than this.
+  if (!isEmailAddress(email.to)) return false;
   try {
     const response = await fetch(RESEND_ENDPOINT, {
       method: "POST",

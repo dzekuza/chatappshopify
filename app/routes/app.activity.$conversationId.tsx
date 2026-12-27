@@ -319,6 +319,20 @@ export default function ActivityThread() {
         </s-banner>
       ) : null}
 
+      {delivery === "klaviyo" || delivery === "not-configured" ? (
+        <s-banner heading="Email this shopper yourself" tone="warning">
+          This shopper has left the chat. Your reply is saved, but Orby
+          didn&apos;t email it. Set up Email replies in Settings to have that
+          done for you.
+        </s-banner>
+      ) : null}
+      {delivery === "no-email" ? (
+        <s-banner heading="Shopper has left the chat" tone="warning">
+          They gave no email, so they&apos;ll only see your reply if they reopen
+          the chat on the same device.
+        </s-banner>
+      ) : null}
+
       <Form method="post" key={messages.length}>
         <s-stack direction="block" gap="base">
           <s-text-area

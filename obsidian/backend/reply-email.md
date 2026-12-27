@@ -27,8 +27,9 @@ env vars. Blank key = off.
 | Chat open | they'll see it right away; no email |
 | Left, Resend accepted | emailed it to them |
 | Left, Resend error or 8 s timeout | couldn't confirm; reply by email yourself |
-| Left, only Klaviyo connected | reply by email yourself (event still tracked, see [[klaviyo-agent-reply-flow]]) |
-| Left, neither connected | reply by email yourself, or set up Email replies |
+| Left over 60 s ago, only Klaviyo connected | reply by email yourself (event still tracked, see [[klaviyo-agent-reply-flow]]) |
+| Left, gave no email | nothing is sent; they see it if they reopen the chat on that device |
+| Left over 60 s ago, neither connected | reply by email yourself, or set up Email replies |
 
 - Sent as soon as presence says "left" (switching tabs counts); the 60 s wait
   applies to Klaviyo only. Each agent message is one email.
