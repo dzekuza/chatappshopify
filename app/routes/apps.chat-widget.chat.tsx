@@ -545,6 +545,27 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     syncKlaviyoProfile(settings.klaviyoApiKey, syncedContact);
   }
 
+  // Remember which storefront the shopper is on, so an emailed agent reply can
+  // link back to it. Runs until one is recorded, which also covers
+  // conversations started before the column existed.
+  if (body?.storefrontOrigin && !conversationRecord?.storefrontOrigin) {
+    const sync = await prisma.catalogSync.findUnique({
+      where: { shop: session.shop },
+      select: { storeUrl: true },
+    });
+    const storefrontOrigin = resolveShopperStorefront(
+      body.storefrontOrigin,
+      sync?.storeUrl,
+      settings.storefrontOrigins,
+    );
+    if (storefrontOrigin) {
+      await prisma.conversation.update({
+        where: { shop_conversationId: { shop: session.shop, conversationId } },
+        data: { storefrontOrigin },
+      });
+    }
+  }
+
   // Starting a guided workflow — the topic button click itself, before the
   // shopper has answered anything. Questions are served deterministically
   // (no model call) until the last one, so this returns immediately with the

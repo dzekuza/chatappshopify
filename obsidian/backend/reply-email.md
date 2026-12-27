@@ -20,6 +20,37 @@ Resend account (`app/reply-email.server.ts`). See ADR-0006 in [[decisions-log]].
 Stored in `WidgetSettings.resendApiKey` / `replyFromEmail` / `replyToEmail`. No
 env vars. Blank key = off.
 
+## Email text (per shop)
+
+**Subject** and **Email text** on the same card (`replyEmailSubject` /
+`replyEmailTemplate`; null = defaults in `app/reply-email-template.ts`).
+Placeholders: `{reply}` (required), `{name}` (first name or "there"),
+`{chat_link}`, `{agent}`. No HTML; blank lines separate paragraphs. Shop
+details such as a phone number belong here, never in code (multi-tenant).
+
+ohubo's version, subject `Your question on ohubo.com`:
+
+```
+Hi {name},
+
+{reply}
+
+Want to keep chatting? {chat_link}
+Or just reply to this email, or call or text (888) 474-9876 (Mon–Fri, 9am–6pm ET).
+
+ohubo team
+
+OHUBO Inc. · 241 Rutgers Rd, Piscataway, NJ 08854 · ohubo.com
+Didn't start this chat? You can ignore this email.
+```
+
+## Which domain the chat link uses
+
+The storefront the shopper chatted on (`Conversation.storefrontOrigin`,
+reported by the widget and checked by `resolveShopperStorefront`), else the
+shop's primary domain. For ohubo the primary domain is `checkout.ohubo.com`,
+while the saved chat lives in the browser storage of `ohubo.com`.
+
 ## Behaviour
 
 | Case | Telegram says |
@@ -39,8 +70,9 @@ env vars. Blank key = off.
 
 ## Safeguards
 
-- The address is unverified, so the email contains no other shopper input (not
-  even the name); only the agent's words, plus an "ignore this" line.
+- The address is unverified, so the only shopper input in the email is a first
+  name, and only if it is one short word of letters (`greetingName`); links and
+  numbers become "there". Keep an "ignore this" line in the text.
 - Sent only on a human reply, never by the AI.
 - Opening the resume link in another browser moves the conversation to a new id
   (`claimResumeToken`), so whoever started a chat with someone else's address

@@ -14,9 +14,9 @@ updated: 2026-12-27
 
 ## Current focus
 
-**2026-12-27 — Reply emails via Resend (merged to main).**
-Next: verify the domain in Resend, fill in
-Settings → Email replies, test live. See [[reply-email]].
+**2026-12-27 — Editable reply email text, chat link on ohubo.com (merged to main).**
+Resend emails confirmed working by ohubo. Next: paste ohubo's text
+into Settings → Email replies. See [[reply-email]].
 
 **2026-12-15 — One search per model, no result count (pushed).** Client
 saw "Vela Lyra — 0 results". Next: ask about Vela and

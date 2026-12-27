@@ -72,6 +72,9 @@ model WidgetSettings {
   replyFromEmail              String?
   // Null = answers go to replyFromEmail.
   replyToEmail                String?
+  // Null = the defaults in reply-email-template.ts.
+  replyEmailSubject           String?
+  replyEmailTemplate          String?
   language                    String    @default("auto")
   knowledgeCollections        Json      @default("[]")
   // Origins of any non-Liquid storefront allowed to call the app-proxy chat
@@ -204,6 +207,11 @@ model Conversation {
   // history endpoint accepts, so it must not end up in analytics or logs).
   resumeTokenHash       String?   @unique
   resumeTokenExpiresAt  DateTime?
+  // Storefront the shopper chatted on, already checked to be this shop's
+  // (resolveShopperStorefront). The reply email links back there: a headless
+  // shop's primary domain is often only its checkout host, and the widget's
+  // saved chat lives in the browser storage of this origin.
+  storefrontOrigin      String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 

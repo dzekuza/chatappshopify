@@ -1,9 +1,17 @@
+import {
+  DEFAULT_REPLY_EMAIL_SUBJECT,
+  DEFAULT_REPLY_EMAIL_TEMPLATE,
+  MAX_REPLY_EMAIL_SUBJECT_LENGTH,
+  MAX_REPLY_EMAIL_TEMPLATE_LENGTH,
+} from "../../reply-email-template";
 import type { UpdateSettingFn } from "./widget-section";
 
 export type ReplyEmailSectionProps = {
   resendApiKey: string | null;
   replyFromEmail: string | null;
   replyToEmail: string | null;
+  replyEmailSubject: string | null;
+  replyEmailTemplate: string | null;
   onChange: UpdateSettingFn;
 };
 
@@ -11,6 +19,8 @@ export function ReplyEmailSection({
   resendApiKey,
   replyFromEmail,
   replyToEmail,
+  replyEmailSubject,
+  replyEmailTemplate,
   onChange,
 }: ReplyEmailSectionProps) {
   return (
@@ -55,6 +65,32 @@ export function ReplyEmailSection({
             onChange(
               "replyToEmail",
               (event.currentTarget as HTMLInputElement).value,
+            )
+          }
+        />
+        <s-text-field
+          name="replyEmailSubject"
+          label="Subject"
+          maxLength={MAX_REPLY_EMAIL_SUBJECT_LENGTH}
+          value={replyEmailSubject ?? DEFAULT_REPLY_EMAIL_SUBJECT}
+          onChange={(event: Event) =>
+            onChange(
+              "replyEmailSubject",
+              (event.currentTarget as HTMLInputElement).value,
+            )
+          }
+        />
+        <s-text-area
+          name="replyEmailTemplate"
+          label="Email text"
+          rows={14}
+          maxLength={MAX_REPLY_EMAIL_TEMPLATE_LENGTH}
+          details="{reply} is your answer, {name} the shopper's first name (or “there”), {chat_link} a “Continue the chat” link, {agent} your agent label. Leave blank for the default text."
+          value={replyEmailTemplate ?? DEFAULT_REPLY_EMAIL_TEMPLATE}
+          onChange={(event: Event) =>
+            onChange(
+              "replyEmailTemplate",
+              (event.currentTarget as HTMLTextAreaElement).value,
             )
           }
         />
