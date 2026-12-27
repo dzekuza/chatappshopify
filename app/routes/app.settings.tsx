@@ -13,10 +13,12 @@ import { WidgetSection } from "../components/settings/widget-section";
 import { AppearanceSection } from "../components/settings/appearance-section";
 import { AiModelSection } from "../components/settings/ai-model-section";
 import { KlaviyoSection } from "../components/settings/klaviyo-section";
+import { ReplyEmailSection } from "../components/settings/reply-email-section";
 import { TelegramSection } from "../components/settings/telegram-section";
 import { HeadlessSection } from "../components/settings/headless-section";
 import { ProactiveSection } from "../components/settings/proactive-section";
 import { buildHeadlessEmbed } from "../headless-embed.server";
+import { isEmailAddress } from "../reply-email.server";
 import { parseStorefrontOrigins } from "../cors.server";
 import { parseProactiveRules } from "../proactive";
 import type { StorefrontPlatform } from "../storefront.server";
@@ -156,6 +158,15 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     : null;
   const syncCustomersToShopify = Boolean(payload.syncCustomersToShopify);
   const klaviyoApiKey = String(payload.klaviyoApiKey ?? "").trim() || null;
+  const resendApiKey = String(payload.resendApiKey ?? "").trim() || null;
+  const replyFromEmail = String(payload.replyFromEmail ?? "").trim() || null;
+  const replyToEmail = String(payload.replyToEmail ?? "").trim() || null;
+  if (resendApiKey && !replyFromEmail) {
+    return { error: "Add a “Send from” address to turn on email replies." };
+  }
+  if ([replyFromEmail, replyToEmail].some((e) => e && !isEmailAddress(e))) {
+    return { error: "Check the email addresses under Email replies." };
+  }
   const language = LANGUAGE_VALUES.includes(payload.language)
     ? String(payload.language)
     : "auto";
@@ -193,6 +204,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         geminiApiKey,
         syncCustomersToShopify,
         klaviyoApiKey,
+        resendApiKey,
+        replyFromEmail,
+        replyToEmail,
         language,
         knowledgeCollections,
       },
@@ -211,6 +225,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         geminiApiKey,
         syncCustomersToShopify,
         klaviyoApiKey,
+        resendApiKey,
+        replyFromEmail,
+        replyToEmail,
         language,
         knowledgeCollections,
       },
@@ -367,6 +384,13 @@ export default function SettingsPage() {
           <KlaviyoSection
             syncCustomersToShopify={form.syncCustomersToShopify}
             klaviyoApiKey={form.klaviyoApiKey}
+            onChange={update}
+          />
+
+          <ReplyEmailSection
+            resendApiKey={form.resendApiKey}
+            replyFromEmail={form.replyFromEmail}
+            replyToEmail={form.replyToEmail}
             onChange={update}
           />
         </s-stack>

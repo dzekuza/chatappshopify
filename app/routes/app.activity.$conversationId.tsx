@@ -4,6 +4,7 @@ import type {
   LoaderFunctionArgs,
 } from "react-router";
 import {
+  useActionData,
   useLoaderData,
   useNavigation,
   useFetcher,
@@ -15,6 +16,7 @@ import prisma from "../db.server";
 import {
   markHumanTookOver,
   notifyOfflineShopper,
+  type OfflineReplyOutcome,
 } from "../conversation-handoff.server";
 import { presenceLabel, presenceOf } from "../presence.server";
 import { TimestampedVideo } from "../components/timestamped-video";
@@ -153,16 +155,21 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   // until the merchant explicitly resumes it above.
   await markHumanTookOver(session.shop, conversationId);
 
-  // Emails the reply (via the shop's Klaviyo flow) when the shopper has
-  // already left the chat — see notifyOfflineShopper.
-  await notifyOfflineShopper(session.shop, conversationId, content);
+  // Emails the reply when the shopper has already left the chat — see
+  // notifyOfflineShopper.
+  const delivery = await notifyOfflineShopper(
+    session.shop,
+    conversationId,
+    content,
+  );
 
-  return Response.json({ ok: true });
+  return Response.json({ ok: true, delivery });
 };
 
 export default function ActivityThread() {
   const { conversationId, conversation, messages, presence } =
     useLoaderData<typeof loader>();
+  const delivery = useActionData<{ delivery?: OfflineReplyOutcome }>()?.delivery;
   const navigation = useNavigation();
   const resumeAiFetcher = useFetcher();
   const isResumingAi = resumeAiFetcher.state !== "idle";
@@ -299,6 +306,32 @@ export default function ActivityThread() {
           </s-stack>
         </div>
       )}
+
+      {delivery === "emailed" ? (
+        <s-banner heading="Reply emailed" tone="success">
+          This shopper has left the chat, so your reply was emailed to them.
+        </s-banner>
+      ) : null}
+      {delivery === "email-failed" ? (
+        <s-banner heading="Reply may not have been emailed" tone="warning">
+          This shopper has left the chat and the email couldn&apos;t be
+          confirmed. Email them directly, and check Email replies in Settings.
+        </s-banner>
+      ) : null}
+
+      {delivery === "klaviyo" || delivery === "not-configured" ? (
+        <s-banner heading="Email this shopper yourself" tone="warning">
+          This shopper has left the chat. Your reply is saved, but Orby
+          didn&apos;t email it. Set up Email replies in Settings to have that
+          done for you.
+        </s-banner>
+      ) : null}
+      {delivery === "no-email" ? (
+        <s-banner heading="Shopper has left the chat" tone="warning">
+          They gave no email, so they&apos;ll only see your reply if they reopen
+          the chat on the same device.
+        </s-banner>
+      ) : null}
 
       <Form method="post" key={messages.length}>
         <s-stack direction="block" gap="base">

@@ -163,7 +163,7 @@ risk, not solved.
 
 ## ADR-0005 — Shopper presence from the widget poll; offline agent replies go out as a Klaviyo event
 
-- **Status:** Accepted
+- **Status:** Accepted; email delivery and the residual resume-link risk below are superseded by ADR-0006
 - **Date:** 2026-11-30
 
 **Context.** ohubo asked whether the merchant can see that a shopper left the chat, and whether a
@@ -210,3 +210,25 @@ sending of its own.
   to the victim). Real fixes: give the conversation a new id when it is claimed through the link
   (cost: the original device loses the thread), or verify the email with a one-time code before
   resume. Needs merchant replies to a fake chat, so low likelihood; not built yet.
+
+---
+
+## ADR-0006 — The app emails offline agent replies itself, through each shop's own Resend account
+
+- **Status:** Accepted (replaces the Klaviyo-only email part of ADR-0005)
+- **Date:** 2026-12-27
+
+**Context.** Klaviyo refused transactional status for the `Orby Agent Reply` email, so shoppers not
+subscribed to marketing never received it.
+
+**Decision.** Send through Resend's REST API with a per-shop key (no shared app key: one account
+would let any merchant send from another's verified domain). The send is awaited (8 s limit) so the
+agent is told the outcome. When set up, it replaces the Klaviyo event. The email contains no
+shopper-written text. A resume link claimed by another browser moves the conversation to a new id.
+
+**Consequences.**
+- Closes ADR-0005's "known residual risk". The original device starts a fresh thread afterwards, and
+  an admin page open on the old id stops finding the conversation.
+- The key is stored as plain text and returned to the admin Settings page, like the Klaviyo and
+  Gemini keys.
+- Answers to the email arrive in the merchant's inbox, not in Orby. See [[reply-email]].

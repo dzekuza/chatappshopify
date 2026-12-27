@@ -5,7 +5,9 @@ updated: 2026-11-30
 
 # Klaviyo flow: email agent replies to shoppers who left
 
-The app sends no email itself. When a human agent replies (admin conversation
+> Fallback only: this event is not tracked when the shop has set up [[reply-email]].
+
+When a human agent replies (admin conversation
 page or Telegram) and the shopper has **left the chat for more than ~1 minute**,
 `notifyOfflineShopper` in `app/conversation-handoff.server.ts` tracks a Klaviyo
 event on the shopper's profile. A flow the merchant builds in Klaviyo turns that
@@ -24,7 +26,7 @@ All of these must hold:
   was more than 60 s ago (see [[presence]] below).
 
 The Telegram confirmation tells the agent which case applied ("They have the
-chat open…", "…reply to them by email: <address>", "…gave no email", "Connect Klaviyo…").
+chat open…", "…reply to them by email: <address>", "…gave no email"). All cases: [[reply-email]].
 
 ## Event
 
@@ -79,7 +81,7 @@ address bar and opens the panel. The token is random, single-use, expires after
 7 days and only its SHA-256 hash is stored (`Conversation.resumeTokenHash`); each
 new reply email replaces it, so only the latest link works. The messages route
 (`event: "resume"`) exchanges it for the conversation id only when the shopper's
-email (stored, or entered at the gate) is the conversation's `customerEmail`.
+email (stored, or entered at the gate) is the conversation's `customerEmail`, and moves it to a new id unless that browser already holds it.
 The raw conversation id never appears in a URL, because it is the key the
 history endpoint accepts and landing-page URLs end up in analytics and logs.
 Recommended flow filter: Smart Sending on, or "has not been in this flow in the
