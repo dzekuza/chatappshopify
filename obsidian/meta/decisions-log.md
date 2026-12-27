@@ -224,7 +224,7 @@ subscribed to marketing never received it.
 **Decision.** Send through Resend's REST API with a per-shop key (no shared app key: one account
 would let any merchant send from another's verified domain). The send is awaited (8 s limit) so the
 agent is told the outcome. When set up, it replaces the Klaviyo event. The email contains no
-shopper-written text. A resume link claimed by another browser moves the conversation to a new id.
+shopper-written text (since 2026-12-27: except a first name that is one plain word). A resume link claimed by another browser moves the conversation to a new id.
 
 **Consequences.**
 - Closes ADR-0005's "known residual risk". The original device starts a fresh thread afterwards, and

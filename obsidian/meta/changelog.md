@@ -9,6 +9,10 @@ Chronological log of notable changes to the project. Newest first.
 This is a human-curated log — not a mirror of `git log`. Record *why*, not just
 *what*; the diff already covers *what*.
 
+## 2026-12-27 — Editable reply email, chat link on the shopper's domain
+- ohubo asked for its own wording, so the subject and text of the reply email are now per-shop settings with placeholders. The greeting uses the shopper's first name if it is a plain word.
+- The "Continue the chat" link opens the storefront the shopper was on (ohubo.com), not the primary domain (checkout.ohubo.com). See [[reply-email]].
+
 ## 2026-12-27 — Orby emails agent replies itself (Resend)
 - Shoppers who left now get the agent's reply by email from the shop's own Resend account, because Klaviyo refused transactional status. New Settings card "Email replies"; Telegram and admin say whether it was sent. Klaviyo stays as the fallback event. See [[reply-email]], ADR-0006.
 - Opening the email's resume link on another device moves the conversation to a new id (closes the ADR-0005 residual risk). The original device then starts a fresh thread.

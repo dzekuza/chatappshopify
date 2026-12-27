@@ -156,6 +156,7 @@ export async function notifyOfflineShopper(
         customerEmail: true,
         lastSeenAt: true,
         leftAt: true,
+        storefrontOrigin: true,
       },
     }),
     prisma.widgetSettings.findUnique({
@@ -166,6 +167,8 @@ export async function notifyOfflineShopper(
         resendApiKey: true,
         replyFromEmail: true,
         replyToEmail: true,
+        replyEmailSubject: true,
+        replyEmailTemplate: true,
       },
     }),
     prisma.catalogSync.findUnique({
@@ -200,13 +203,16 @@ export async function notifyOfflineShopper(
   const agentLabel = settings?.agentLabel ?? "Support agent";
   const resumeUrl = await buildResumeUrl(
     shop,
-    catalogSync?.storeUrl || `https://${shop}`,
+    conversation.storefrontOrigin ||
+      catalogSync?.storeUrl ||
+      `https://${shop}`,
     conversationId,
   );
 
   if (emailConfig) {
     const sent = await sendReplyEmail(emailConfig, {
       to: conversation.customerEmail,
+      customerName: conversation.customerName,
       reply,
       agentLabel,
       resumeUrl,

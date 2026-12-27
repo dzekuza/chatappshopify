@@ -19,6 +19,12 @@ Entry format:
 - **Next:** the first thing to do next session
 ```
 
+## 2026-12-27 — Editable reply email text, link to ohubo.com
+
+- **Changed:** `reply-email-template.ts` (new), `reply-email.server.ts`, settings card, `conversation-handoff.server.ts`, chat route, migration `20261228090000_add_reply_email_template`.
+- **Status:** ohubo confirmed the Resend emails work. Typecheck, lint, build and rendered samples pass. Merged to main; new text not sent live yet.
+- **Next:** paste ohubo's text (in [[reply-email]]) into Settings → Email replies, test one reply.
+
 ## 2026-12-27 — Reply emails via Resend
 
 - **Changed:** `reply-email.server.ts` + settings card (new), `conversation-handoff.server.ts`, Telegram webhook, admin conversation page, widget resume call, migration `20261227120000_add_reply_email`.

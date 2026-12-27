@@ -19,6 +19,13 @@ import { HeadlessSection } from "../components/settings/headless-section";
 import { ProactiveSection } from "../components/settings/proactive-section";
 import { buildHeadlessEmbed } from "../headless-embed.server";
 import { isEmailAddress } from "../reply-email.server";
+import {
+  customText,
+  DEFAULT_REPLY_EMAIL_SUBJECT,
+  DEFAULT_REPLY_EMAIL_TEMPLATE,
+  MAX_REPLY_EMAIL_SUBJECT_LENGTH,
+  MAX_REPLY_EMAIL_TEMPLATE_LENGTH,
+} from "../reply-email-template";
 import { parseStorefrontOrigins } from "../cors.server";
 import { parseProactiveRules } from "../proactive";
 import type { StorefrontPlatform } from "../storefront.server";
@@ -161,6 +168,23 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const resendApiKey = String(payload.resendApiKey ?? "").trim() || null;
   const replyFromEmail = String(payload.replyFromEmail ?? "").trim() || null;
   const replyToEmail = String(payload.replyToEmail ?? "").trim() || null;
+  const replyEmailSubject = customText(
+    payload.replyEmailSubject,
+    DEFAULT_REPLY_EMAIL_SUBJECT,
+  );
+  const replyEmailTemplate = customText(
+    payload.replyEmailTemplate,
+    DEFAULT_REPLY_EMAIL_TEMPLATE,
+  );
+  if (
+    (replyEmailSubject?.length ?? 0) > MAX_REPLY_EMAIL_SUBJECT_LENGTH ||
+    (replyEmailTemplate?.length ?? 0) > MAX_REPLY_EMAIL_TEMPLATE_LENGTH
+  ) {
+    return { error: "The subject or text under Email replies is too long." };
+  }
+  if (replyEmailTemplate && !replyEmailTemplate.includes("{reply}")) {
+    return { error: "The email text needs {reply}, where your answer goes." };
+  }
   if (resendApiKey && !replyFromEmail) {
     return { error: "Add a “Send from” address to turn on email replies." };
   }
@@ -207,6 +231,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         resendApiKey,
         replyFromEmail,
         replyToEmail,
+        replyEmailSubject,
+        replyEmailTemplate,
         language,
         knowledgeCollections,
       },
@@ -228,6 +254,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         resendApiKey,
         replyFromEmail,
         replyToEmail,
+        replyEmailSubject,
+        replyEmailTemplate,
         language,
         knowledgeCollections,
       },
@@ -391,6 +419,8 @@ export default function SettingsPage() {
             resendApiKey={form.resendApiKey}
             replyFromEmail={form.replyFromEmail}
             replyToEmail={form.replyToEmail}
+            replyEmailSubject={form.replyEmailSubject}
+            replyEmailTemplate={form.replyEmailTemplate}
             onChange={update}
           />
         </s-stack>
