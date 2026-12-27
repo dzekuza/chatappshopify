@@ -65,6 +65,13 @@ model WidgetSettings {
   // key). When set, the shopper's name/email/phone from the chat-start
   // contact gate is synced to a Klaviyo profile — see klaviyo.server.ts.
   klaviyoApiKey               String?
+  // Agent replies to shoppers who left are emailed by the app through the
+  // shop's own Resend account (reply-email.server.ts). Active only when both
+  // the key and the sender are set; it then replaces the Klaviyo event.
+  resendApiKey                String?
+  replyFromEmail              String?
+  // Null = answers go to replyFromEmail.
+  replyToEmail                String?
   language                    String    @default("auto")
   knowledgeCollections        Json      @default("[]")
   // Origins of any non-Liquid storefront allowed to call the app-proxy chat
@@ -188,7 +195,7 @@ model Conversation {
   // chat panel is open, and by a sendBeacon when the panel closes or the
   // page goes away (leftAt). presence.server.ts turns the pair into
   // "Online" / "Left X min ago" for admin and Telegram, and decides whether
-  // an agent reply should also go out by email (Klaviyo).
+  // an agent reply should also go out by email.
   lastSeenAt            DateTime?
   leftAt                DateTime?
   // Single-use resume token for the "agent replied" email link (see

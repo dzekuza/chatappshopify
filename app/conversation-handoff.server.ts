@@ -1,7 +1,8 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import prisma from "./db.server";
 import { isKlaviyoConfigured, trackAgentReply } from "./klaviyo.server";
 import { presenceOf } from "./presence.server";
+import { replyEmailConfig, sendReplyEmail } from "./reply-email.server";
 
 // Called whenever a human agent sends a message into a conversation — from
 // the admin reply form (app.activity_.$conversationId.tsx) or a Telegram
@@ -18,15 +19,21 @@ export async function markHumanTookOver(shop: string, conversationId: string) {
 }
 
 // How long a shopper must have been gone before an agent reply is also sent
-// by email. Short on purpose: the widget only polls while the panel is open,
+// to Klaviyo. Short on purpose: the widget only polls while the panel is open,
 // so anyone past this has closed the chat and won't see the reply in it.
-const OFFLINE_EMAIL_AFTER_MS = 60 * 1000;
+// Resend emails don't wait: a reply written in that first minute would
+// otherwise reach nobody.
+const OFFLINE_KLAVIYO_AFTER_MS = 60 * 1000;
 
 export type OfflineReplyOutcome =
   | "online"
+  // Resend accepted the email / it failed or couldn't be confirmed.
   | "emailed"
+  | "email-failed"
+  // Only a Klaviyo event was tracked; whether a flow emails it is unknown.
+  | "klaviyo"
   | "no-email"
-  | "no-klaviyo"
+  | "not-configured"
   | "unknown";
 
 const RESUME_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -67,11 +74,18 @@ export async function buildResumeUrl(
  * Exchanges a resume token for its conversationId, if the token is current
  * and `email` is the conversation's own. Consumes the token on success.
  * Returns null otherwise, without saying which check failed.
+ *
+ * Unless the claiming browser already holds the conversation
+ * (`currentConversationId`), the conversation moves to a new id. The email is
+ * unverified, so someone could start a chat with another person's address and
+ * keep the old id; after the real owner opens the link, that id must no longer
+ * read what they type. Cost: the original device starts a fresh thread.
  */
 export async function claimResumeToken(
   shop: string,
   token: string,
   email: string,
+  currentConversationId: string,
 ): Promise<string | null> {
   if (!token || !email) return null;
   const conversation = await prisma.conversation.findUnique({
@@ -92,19 +106,42 @@ export async function claimResumeToken(
   ) {
     return null;
   }
-  await prisma.conversation.update({
-    where: { shop_conversationId: { shop, conversationId: conversation.conversationId } },
-    data: { resumeTokenHash: null, resumeTokenExpiresAt: null },
-  });
-  return conversation.conversationId;
+  const previousId = conversation.conversationId;
+  const conversationId =
+    previousId === currentConversationId ? previousId : randomUUID();
+  const moved = {
+    where: { shop, conversationId: previousId },
+    data: { conversationId },
+  };
+  await prisma.$transaction([
+    // Keyed on the token, so a concurrent second claim finds no row and the
+    // whole transaction rolls back.
+    prisma.conversation.update({
+      where: { resumeTokenHash: hashResumeToken(token) },
+      data: {
+        conversationId,
+        resumeTokenHash: null,
+        resumeTokenExpiresAt: null,
+      },
+    }),
+    ...(conversationId === previousId
+      ? []
+      : [
+          prisma.chatMessage.updateMany(moved),
+          prisma.knowledgeQuery.updateMany(moved),
+          prisma.telegramMessageRef.updateMany(moved),
+        ]),
+  ]);
+  return conversationId;
 }
 
 /**
  * Called after a human agent's reply is saved (admin reply form or Telegram).
- * When the shopper has already left the chat and gave an email, tracks an
- * "Orby Agent Reply" Klaviyo event so the merchant's flow can email them the
- * reply with a link back. Returns what happened, so the Telegram
- * confirmation can say whether the shopper will see it live or by email.
+ * When the shopper has already left the chat and gave an email, emails them
+ * the reply with a link back through the shop's Resend account. Without one,
+ * falls back to an "Orby Agent Reply" Klaviyo event for the merchant's flow;
+ * never both, so nobody gets the reply twice. Returns what happened, so the
+ * agent can be told whether the shopper will get it.
  */
 export async function notifyOfflineShopper(
   shop: string,
@@ -123,7 +160,13 @@ export async function notifyOfflineShopper(
     }),
     prisma.widgetSettings.findUnique({
       where: { shop },
-      select: { klaviyoApiKey: true, agentLabel: true },
+      select: {
+        klaviyoApiKey: true,
+        agentLabel: true,
+        resendApiKey: true,
+        replyFromEmail: true,
+        replyToEmail: true,
+      },
     }),
     prisma.catalogSync.findUnique({
       where: { shop },
@@ -140,23 +183,44 @@ export async function notifyOfflineShopper(
       : presence.state === "unknown"
         ? new Date(0)
         : null;
-  if (!goneSince || Date.now() - goneSince.getTime() < OFFLINE_EMAIL_AFTER_MS) {
+  if (!goneSince) return "online";
+
+  const emailConfig = replyEmailConfig(settings);
+  if (
+    !emailConfig &&
+    Date.now() - goneSince.getTime() < OFFLINE_KLAVIYO_AFTER_MS
+  ) {
     return "online";
   }
   if (!conversation.customerEmail) return "no-email";
-  if (!isKlaviyoConfigured(settings?.klaviyoApiKey)) return "no-klaviyo";
+  if (!emailConfig && !isKlaviyoConfigured(settings?.klaviyoApiKey)) {
+    return "not-configured";
+  }
+
+  const agentLabel = settings?.agentLabel ?? "Support agent";
+  const resumeUrl = await buildResumeUrl(
+    shop,
+    catalogSync?.storeUrl || `https://${shop}`,
+    conversationId,
+  );
+
+  if (emailConfig) {
+    const sent = await sendReplyEmail(emailConfig, {
+      to: conversation.customerEmail,
+      reply,
+      agentLabel,
+      resumeUrl,
+    });
+    return sent ? "emailed" : "email-failed";
+  }
 
   trackAgentReply(settings?.klaviyoApiKey, {
     email: conversation.customerEmail,
     customerName: conversation.customerName,
     reply,
-    agentLabel: settings?.agentLabel ?? "Support agent",
+    agentLabel,
     conversationId,
-    resumeUrl: await buildResumeUrl(
-      shop,
-      catalogSync?.storeUrl || `https://${shop}`,
-      conversationId,
-    ),
+    resumeUrl,
   });
-  return "emailed";
+  return "klaviyo";
 }

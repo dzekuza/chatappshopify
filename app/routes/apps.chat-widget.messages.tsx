@@ -105,14 +105,18 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // The "agent replied" email's resume link (?aicw=open&rt=<token>). The
   // widget sends the token plus the shopper's email; it gets the
   // conversationId back only if the token is current and the email is the
-  // conversation's own (see claimResumeToken). Answers a bare ok/false and
+  // conversation's own (see claimResumeToken, which may move the conversation
+  // to a new id). Answers a bare ok/false and
   // never says which check failed.
   if (body?.event === "resume") {
     const token = typeof body.token === "string" ? body.token.trim() : "";
     const email = typeof body.email === "string" ? body.email : "";
-    const claimed = await claimResumeToken(session.shop, token, email).catch(
-      () => null,
-    );
+    const claimed = await claimResumeToken(
+      session.shop,
+      token,
+      email,
+      conversationId,
+    ).catch(() => null);
     return withCors(
       Response.json(claimed ? { ok: true, conversationId: claimed } : { ok: false }),
       corsOrigin,

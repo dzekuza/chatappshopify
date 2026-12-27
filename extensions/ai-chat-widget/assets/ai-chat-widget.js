@@ -685,6 +685,9 @@
         headers: { "Content-Type": "text/plain;charset=UTF-8" },
         body: JSON.stringify({
           event: "resume",
+          // Lets the browser that already holds this conversation keep its id;
+          // any other one is given a new id (see claimResumeToken).
+          conversationId: conversationId,
           token: token,
           email: email,
         }),

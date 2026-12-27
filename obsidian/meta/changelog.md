@@ -9,6 +9,10 @@ Chronological log of notable changes to the project. Newest first.
 This is a human-curated log — not a mirror of `git log`. Record *why*, not just
 *what*; the diff already covers *what*.
 
+## 2026-12-27 — Orby emails agent replies itself (Resend)
+- Shoppers who left now get the agent's reply by email from the shop's own Resend account, because Klaviyo refused transactional status. New Settings card "Email replies"; Telegram and admin say whether it was sent. Klaviyo stays as the fallback event. See [[reply-email]], ADR-0006.
+- Opening the email's resume link on another device moves the conversation to a new id (closes the ADR-0005 residual risk). The original device then starts a fresh thread.
+
 ## 2026-12-24 — Telegram no longer promises an email to shoppers who left
 - ohubo: Klaviyo refused transactional status for the `Orby Agent Reply` email, so shoppers not subscribed to marketing never get it. The confirmation now asks the agent to reply by email and shows the address. The Klaviyo event is still tracked.
 

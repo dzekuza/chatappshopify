@@ -19,6 +19,12 @@ Entry format:
 - **Next:** the first thing to do next session
 ```
 
+## 2026-12-27 — Reply emails via Resend
+
+- **Changed:** `reply-email.server.ts` + settings card (new), `conversation-handoff.server.ts`, Telegram webhook, admin conversation page, widget resume call, migration `20261227120000_add_reply_email`.
+- **Status:** typecheck, lint, build and a check with fake Resend/DB pass. Merged to main; no real email sent yet.
+- **Next:** enter the Resend key and From address, test one reply after leaving a chat.
+
 ## 2026-12-15 — search models separately, hide result counts
 
 - **Changed:** `product-search.server.ts` (new), both chat routes, status step type.

@@ -1,6 +1,6 @@
 ---
 tags: [meta, status]
-updated: 2026-12-13
+updated: 2026-12-27
 ---
 
 # Current status — chatappshopify
@@ -10,9 +10,13 @@ updated: 2026-12-13
 > it (don't append) whenever the state changes. History belongs in [[session-log]]
 > and [[changelog]], not here.
 
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-27
 
 ## Current focus
+
+**2026-12-27 — Reply emails via Resend (merged to main).**
+Next: verify the domain in Resend, fill in
+Settings → Email replies, test live. See [[reply-email]].
 
 **2026-12-15 — One search per model, no result count (pushed).** Client
 saw "Vela Lyra — 0 results". Next: ask about Vela and
